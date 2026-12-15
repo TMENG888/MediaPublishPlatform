@@ -147,7 +147,11 @@ function renderJob() {
     : (j.error ? '<button class="link" data-focus="source">打开飞书窗口</button>' : '') +
       (j.error || j.targets.some((t) => t.state !== 'review')
         ? '<button class="secondary" data-retry="">' +
-          (j.error ? '重新读取' : '重试未完成的平台') +
+          (j.error
+            ? '重新读取'
+            : j.targets.filter((t) => t.state !== 'review').every((t) => t.state === 'login')
+              ? '登录后重试'
+              : '重试未完成的平台') +
           '</button>'
         : '<button class="secondary" data-close>完成</button>')
 }

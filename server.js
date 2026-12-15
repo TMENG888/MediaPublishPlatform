@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto')
 const { newPage } = require('./lib/browser')
 const { normalize } = require('./lib/source-url')
 const { read } = require('./lib/import')
-const { enter, trusted, fill, getFields } = require('./lib/editor')
+const { enter, trusted, fill, navigate } = require('./lib/editor')
 const platforms = require('./lib/platforms')
 const port = Number(process.env.PORT || 4318),
   host = '127.0.0.1:' + port
@@ -26,6 +26,10 @@ let current = load(cacheFile, null),
   job,
   busy = false
 const pages = new Map()
+if (current && history[0]?.preview === current.id) {
+  const { id, time, targets } = history[0]
+  job = { id, time, targets, url: current.url, phase: 'done', detail: '', error: '', stopped: false }
+}
 function alive(p) {
   return p && !p.isClosed()
 }
@@ -53,7 +57,13 @@ function snapshot() {
   }
 }
 function record() {
-  const row = { id: job.id, time: job.time, title: current?.article.title, targets: job.targets }
+  const row = {
+    id: job.id,
+    time: job.time,
+    title: current?.article.title,
+    preview: current?.id,
+    targets: job.targets,
+  }
   if (history[0]?.id === row.id) history.shift()
   history.unshift(row)
   history.splice(30)
@@ -86,19 +96,21 @@ async function processJob(ids, refresh) {
       const target = task.targets.find((x) => x.id === id)
       const platform = platforms.find((x) => x.id === id)
       let p = pages.get(id)
+      const retry = alive(p) && target.state === 'manual'
       Object.assign(target, { state: 'working', detail: '正在打开文章编辑页…' })
       try {
         if (!alive(p)) {
           p = await newPage()
           pages.set(id, p)
         }
-        await p.bringToFront()
-        if (!(await getFields(p, platform))) {
-          await p.goto(platform.url, { waitUntil: 'domcontentloaded', timeout: 35000 })
-          await p.waitForTimeout(1300)
-        }
+        await navigate(p, platform)
         if (task.stopped) break
-        const fields = await enter(p, platform, (n) => pages.set(id, n))
+        const fields = await enter(
+          p,
+          platform,
+          (n) => pages.set(id, n),
+          () => task.stopped,
+        )
         if (fields.state) {
           Object.assign(target, fields)
           continue
@@ -106,10 +118,24 @@ async function processJob(ids, refresh) {
         const check = () => {
           if (task.stopped) throw Error('任务已停止，请核对页面已有内容。')
           if (!trusted(fields.p, platform)) throw Error('编辑页已切换，写入已停止。')
+          if (
+            fields.frame &&
+            fields.frame !== fields.p.mainFrame() &&
+            !['about:blank', 'about:srcdoc'].includes(fields.frame.url()) &&
+            !trusted(fields.frame, platform)
+          )
+            throw Error('文章内嵌页已变化，请核对。')
         }
         Object.assign(
           target,
-          await fill(fields, platform, current.article, check, (s) => (target.detail = s)),
+          await fill(
+            fields,
+            platform,
+            current.article,
+            check,
+            (s) => (target.detail = s),
+            retry && p === fields.p,
+          ),
         )
       } catch (e) {
         Object.assign(target, { state: 'manual', detail: errorText(e) })
@@ -251,7 +277,12 @@ server.on('error', async (err) => {
   console.error(err.message)
   process.exitCode = 1
 })
-server.listen(port, '127.0.0.1', () => {
-  console.log('DraftFlow  http://' + host)
-  openApp()
-})
+function start(tabs = new Map()) {
+  for (const [id, page] of tabs) if (alive(page)) pages.set(id, page)
+  return server.listen(port, '127.0.0.1', () => {
+    console.log('DraftFlow  http://' + host)
+    openApp()
+  })
+}
+if (require.main === module) start()
+module.exports = { start }

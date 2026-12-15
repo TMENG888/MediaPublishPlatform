@@ -162,3 +162,91 @@ test('Stop before writing and preserve empty fields', async () => {
   assert.equal(await p.locator('input').inputValue(), '')
   await p.close()
 })
+
+const { getFields, state, plan } = require('../lib/editor')
+test('WeChat title and article are different ProseMirror nodes, ignoring separator images', async () => {
+  const t = targets[0]
+  const p = await pageFor(
+    t.url,
+    '<div class="title-editor__input"><div class="ProseMirror" contenteditable="true" data-placeholder="请在这里输入标题">题</div></div><div class="rich_media_content"><div contenteditable="true" class="ProseMirror"><div class="editor_content_placeholder">从这里开始</div>正文<img class="ProseMirror-separator"></div></div>',
+  )
+  const fields = await getFields(p, t)
+  assert.equal(await fields.title.innerText(), '题')
+  const s = await state(fields.body, false)
+  assert.equal(s.ordered, '正文')
+  assert.deepEqual(s.srcs, [])
+  await p.close()
+})
+test('WeChat follows an article popup even without an opener', async () => {
+  const t = targets[0]
+  const p = await pageFor(
+    t.url,
+    '<div class="new-creation__menu-content"><a href="/cgi-bin/appmsg" rel="noopener" target="_blank">文章</a></div>',
+  )
+  await p
+    .context()
+    .route('**/cgi-bin/appmsg', (r) =>
+      r.fulfill({ contentType: 'text/html', body: '<meta charset=utf-8>' + editor(t) }),
+    )
+  let opened
+  const f = await enter(p, t, (page) => (opened = page))
+  assert.ok(opened && opened === f.p && p !== opened)
+  await p.context().close()
+})
+test('Bilibili same-site editor frame, line numbers, captions and inline images', async () => {
+  const t = targets[2]
+  const p = await pageFor(t.url, '<iframe></iframe>')
+  await p.route('**/york/read-editor', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body:
+        '<meta charset=utf-8><textarea class="title-input__inner" maxlength="50"></textarea><div class="tiptap ProseMirror" contenteditable="true">示例<span class="eva3-code-block-line-number">1</span><img src="' +
+        pixel +
+        '"><div class="eva3-image-caption is-placeholder">注释</div></div>',
+    }),
+  )
+  await p.evaluate(() => (document.querySelector('iframe').src = '/york/read-editor'))
+  await p.frameLocator('iframe').locator('textarea').waitFor()
+  const f = await getFields(p, t)
+  assert.ok(f?.frame !== p.mainFrame())
+  const got = await state(f.body, false)
+  assert.equal(got.ordered, '示例\uFFFC')
+  assert.equal(got.srcs[0], pixel)
+  await p.close()
+})
+test('CSDN activates placeholder title and resumes only matching content', async () => {
+  const t = targets[4]
+  const p = await pageFor(
+    t.url,
+    '<div class="article-bar__title-display" onclick="this.nextSibling.hidden=false;this.hidden=true">【无标题】</div><input class="article-bar__title" hidden value="【无标题】"><pre contenteditable="true" class="editor__inner"><br></pre>',
+  )
+  const f = await getFields(p, t)
+  const short = { title: '测试标题', images: 0, parts: [{ md: '第一小节' }] }
+  assert.equal((await fill(f, t, short)).state, 'review')
+  const more = { ...short, parts: [...short.parts, { md: '第二小节' }] }
+  assert.equal((await fill(f, t, more, undefined, undefined, true)).state, 'review')
+  assert.equal((await f.body.innerText()).replace(/\s/g, ''), '第一小节第二小节')
+  await f.body.fill('手动改写')
+  await assert.rejects(fill(f, t, more, undefined, undefined, true), /未继续追加/)
+  await p.close()
+})
+test('Douyin selects article tab, opens editor and preserves full title and image warnings', async () => {
+  const t = targets[6]
+  const p = await pageFor(
+    t.url,
+    '<div class="tab-item" onclick="this.classList.add(\'active\');document.getElementById(\'new\').hidden=false">发布文章</div><button id="new" hidden onclick="history.pushState(null,\'\',\'/creator-micro/content/post/article\');document.querySelector(\'main\').hidden=false">我要发文</button><main hidden><input placeholder="文章标题"><div class="tiptap ProseMirror" contenteditable="true"><div class="node-image"><img src="' +
+      pixel +
+      '"><button>编辑图片</button><div class="watermarkTip-1">含有水印</div></div></div><button onclick="window.posted=true">发布</button></main>',
+  )
+  const f = await enter(p, t)
+  assert.ok(f.body)
+  const got = await state(f.body, false)
+  assert.equal(got.ordered, '\uFFFC')
+  assert.match(got.warnings[0], /第 1 张图.*水印/)
+  const long = { ...article, title: '测试超长标题：' + '甲'.repeat(35) }
+  const adjusted = plan(t, long, -1)
+  assert.equal(adjusted.title, '测试超长标题')
+  assert.equal(adjusted.parts[0].text, long.title)
+  assert.ok(!(await p.evaluate(() => window.posted)))
+  await p.close()
+})
