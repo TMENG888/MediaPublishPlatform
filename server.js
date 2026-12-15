@@ -2,7 +2,8 @@ const http = require('node:http'),
   fs = require('node:fs'),
   path = require('node:path')
 const { randomUUID } = require('node:crypto')
-const { newPage } = require('./lib/browser')
+const { newPage, context, useContext } = require('./lib/browser')
+const { pickPage, repeatJob } = require('./lib/reuse')
 const { normalize } = require('./lib/source-url')
 const { read } = require('./lib/import')
 const { enter, trusted, fill, navigate } = require('./lib/editor')
@@ -51,7 +52,10 @@ function snapshot() {
   return {
     busy,
     article,
-    job,
+    job: job && {
+      ...job,
+      targets: job.targets.map((t) => ({ ...t, open: alive(pages.get(t.id)) === true })),
+    },
     history,
     platforms: platforms.map(({ id, name, type, skip }) => ({ id, name, type, skip })),
   }
@@ -96,14 +100,18 @@ async function processJob(ids, refresh) {
       const target = task.targets.find((x) => x.id === id)
       const platform = platforms.find((x) => x.id === id)
       let p = pages.get(id)
-      const retry = alive(p) && target.state === 'manual'
+      const sameDocument = target.state !== 'queued'
       Object.assign(target, { state: 'working', detail: '正在打开文章编辑页…' })
       try {
-        if (!alive(p)) {
-          p = await newPage()
-          pages.set(id, p)
-        }
-        await navigate(p, platform)
+        const ctx = await context()
+        const match = await pickPage(platform, current.article, p, ctx.pages(), sameDocument)
+        p = match?.page || (await newPage())
+        pages.set(id, p)
+        if (task.stopped) break
+        if (match?.complete) {
+          target.detail = '正在核对已有编辑页…'
+          await p.bringToFront()
+        } else await navigate(p, platform)
         if (task.stopped) break
         const fields = await enter(
           p,
@@ -134,7 +142,7 @@ async function processJob(ids, refresh) {
             current.article,
             check,
             (s) => (target.detail = s),
-            retry && p === fields.p,
+            !!match?.resume && p === fields.p,
           ),
         )
       } catch (e) {
@@ -195,13 +203,19 @@ async function action(a) {
       .filter((t) => !t.skip && Array.isArray(a.ids) && a.ids.includes(t.id) && a.op === 'start')
       .map((t) => t.id)
     if (a.op === 'start' && !ids.length) throw Error('请选择至少一个文章平台。')
+    if (a.op === 'start') {
+      const remaining = repeatJob(job, current, url, ids, a.preview, pages)
+      if (remaining !== false) {
+        if (remaining.length) void processJob(remaining, false)
+        return
+      }
+    }
     job = {
       id: randomUUID(),
       url,
       time: Date.now(),
       targets: ids.map((id) => ({ id, state: 'queued', detail: '等待处理' })),
     }
-    pages.clear()
     void processJob(ids, a.op === 'read' || current?.id !== a.preview)
     return
   }
@@ -277,7 +291,10 @@ server.on('error', async (err) => {
   console.error(err.message)
   process.exitCode = 1
 })
-function start(tabs = new Map()) {
+function start(tabs = new Map(), sourceTab) {
+  if (alive(sourceTab)) source = sourceTab
+  const attached = [...tabs.values()].find(alive)
+  if (attached) useContext(attached.context())
   for (const [id, page] of tabs) if (alive(page)) pages.set(id, page)
   return server.listen(port, '127.0.0.1', () => {
     console.log('DraftFlow  http://' + host)

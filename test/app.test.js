@@ -6,6 +6,8 @@ const { build } = require('../lib/render')
 const { read } = require('../lib/import')
 const { enter, fill, trusted, isArticle } = require('../lib/editor')
 const targets = require('../lib/platforms')
+const { pickPage, repeatJob } = require('../lib/reuse')
+const { verifyImages } = require('../lib/editor')
 
 const pixel =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
@@ -42,6 +44,99 @@ test('Only Feishu source URLs accepted', () => {
     assert.throws(() => normalize(u))
   assert.equal(targets.filter((t) => t.skip).length, 1)
   assert.equal(targets.find((t) => t.id === 'channels').url, undefined)
+})
+test('Repeated start skips live finished editors and only queues unfinished targets once', () => {
+  const current = { url: targets[0].url, id: 'A' }
+  const job = {
+    url: current.url,
+    targets: [
+      { id: 'wechat', state: 'review' },
+      { id: 'csdn', state: 'manual' },
+    ],
+  }
+  const pages = new Map([['wechat', { isClosed: () => false }]])
+  const repeat = () => repeatJob(job, current, current.url, ['wechat', 'csdn', 'zhihu'], 'A', pages)
+  assert.deepEqual(repeat(), ['csdn', 'zhihu'])
+  assert.deepEqual(repeat(), ['csdn', 'zhihu'])
+  assert.equal(job.targets.length, 3)
+  job.targets.forEach((t) => {
+    t.state = 'review'
+    pages.set(t.id, { isClosed: () => false })
+  })
+  assert.deepEqual(repeat(), [])
+  pages.delete('wechat')
+  assert.deepEqual(repeat(), ['wechat'])
+  assert.equal(repeatJob(job, current, current.url, ['wechat'], 'B', pages), false)
+})
+test('Reuse complete draft before pinned partial and empty editors, with no tab creation', async () => {
+  const t = targets[1],
+    ctx = await browser.newContext()
+  await ctx.route('**/*', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: '<meta charset=utf-8><input placeholder="标题"><div contenteditable="true" style="min-height:40px" class="public-DraftEditor-content"></div>',
+    }),
+  )
+  const small = { title: '现有文章', parts: [{ text: '第一段' }, { text: '第二段' }] }
+  const tabs = []
+  for (const text of ['第一段', '', '第一段第二段']) {
+    const p = await ctx.newPage()
+    await p.goto(t.url)
+    if (text) {
+      await p.locator('input').fill(small.title)
+      await p.locator('div').fill(text)
+    }
+    tabs.push(p)
+  }
+  const pick = () => pickPage(t, small, tabs[0], ctx.pages(), true)
+  assert.equal((await pick()).page, tabs[2])
+  assert.ok((await pick()).complete)
+  assert.equal(ctx.pages().length, 3)
+  await tabs[2].close()
+  assert.equal((await pick()).page, tabs[0])
+  assert.ok((await pick()).resume)
+  await tabs[0].close()
+  assert.equal((await pick()).page, tabs[1])
+  await ctx.close()
+})
+test('Xiaohongshu opens long article and uses the body image picker', async () => {
+  const t = targets.find((t) => t.id === 'xiaohongshu')
+  const p = await pageFor(
+    t.url,
+    '<span>上传视频</span><div class="creator-tab active">写长文</div><div>新建文章<button onclick="document.querySelector(\'main\').hidden=false">开始写作</button></div><main hidden><textarea aria-label="长文标题"></textarea><div class="article-editor" aria-label="长文正文" contenteditable="true" style="min-height:120px"><br></div><div class="article-toolbar"><button aria-label="插入图片" onclick="document.querySelector(\'input\').click()">插入图片</button></div><input hidden type="file" onchange="let img=new Image();img.src=\'https://mock.test/img.png\';document.querySelector(\'.article-editor\').append(img)"></main>',
+  )
+  const fields = await enter(p, t)
+  assert.ok(fields.body)
+  assert.equal((await fill(fields, t, { ...article, parts: [article.parts[1]] })).state, 'review')
+  assert.equal(await p.locator('input').evaluate((x) => x.files[0].name), 'article-1.png')
+  await p.close()
+})
+test('Zhihu ignores the empty caption hint and checks image shape', async () => {
+  const t = targets[1]
+  const p = await pageFor(
+    t.url,
+    '<div id="body">图前<img src="' +
+      pixel +
+      '"><figcaption class="Image-caption is-placeholder">添加图片注释</figcaption>图后</div>',
+  )
+  const got = await state(p.locator('#body'), false)
+  assert.equal(got.ordered, '图前\uFFFC图后')
+  verifyImages(got, article, t)
+  assert.throws(() => verifyImages({ ...got, sizes: [[800, 600]] }, article, t), /比例/)
+  await p.close()
+})
+test('CSDN dismisses template picker without inserting a template', async () => {
+  const t = targets[4]
+  const p = await pageFor(
+    t.url,
+    editor(t) +
+      '<div role="dialog">模版库<button title="关闭" class="modal__close-button" onclick="this.parentElement.hidden=true">关闭</button><button onclick="window.inserted=true">添加到正文</button></div>',
+  )
+  const fields = await enter(p, t)
+  assert.ok(fields.body)
+  assert.equal(await p.locator('[role=dialog]').isVisible(), false)
+  assert.ok(!(await p.evaluate(() => window.inserted)))
+  await p.close()
 })
 test('Styles, markdown, lists and sanitization', () => {
   const { parts } = build({

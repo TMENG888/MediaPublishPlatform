@@ -64,9 +64,19 @@ function update() {
   $('url').disabled = $('clear').disabled = $('read').disabled = $('all').disabled = data.busy
   document.querySelectorAll('.tile input').forEach((i) => (i.disabled = data.busy))
   $('start').disabled = !data.busy && (!count || !$('url').value.trim())
+  const previous =
+    match() && data.job?.url === data.article.url && !data.job.error ? data.job.targets : []
+  const remaining = ids().filter(
+    (id) => !previous.some((t) => t.id === id && t.state === 'review' && t.open !== false),
+  ).length
+  $('start').dataset.results = count && !remaining ? 'true' : 'false'
   $('start').querySelector('span').textContent = data.busy
     ? '查看任务进度'
-    : '一键分发' + (count ? '（' + count + ' 个平台）' : '')
+    : count && !remaining
+      ? '查看分发结果'
+      : remaining < count
+        ? '继续分发（' + remaining + ' 个平台）'
+        : '一键分发' + (count ? '（' + count + ' 个平台）' : '')
   $('read').innerHTML = match() ? icon('refresh-cw') + '重新读取' : icon('file-input') + '读取文档'
   const a = data.article
   let summary = '支持飞书新版文档及知识库中的文档'
@@ -309,7 +319,7 @@ $('origin').onclick = () => {
 }
 $('read').onclick = () => act('read', { url: $('url').value })
 $('start').onclick = () =>
-  data.busy
+  data.busy || $('start').dataset.results === 'true'
     ? openDialog('progress')
     : act('start', { url: $('url').value, ids: ids(), preview: match() ? loaded : null })
 $('erase').onclick = () => {
