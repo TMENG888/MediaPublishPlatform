@@ -10,7 +10,7 @@ const { enter, trusted, fill, navigate } = require('./lib/editor')
 const platforms = require('./lib/platforms')
 const { normalizeOptions, optionKey, hash } = require('./lib/options')
 const { applyTopics } = require('./lib/topics')
-const { applyCovers } = require('./lib/covers')
+const { finishMetadata } = require('./lib/metadata')
 const port = Number(process.env.PORT || 4318)
 let host = '127.0.0.1:' + port
 const folder = process.env.DRAFTFLOW_DATA_DIR || path.join(__dirname, '.local')
@@ -175,6 +175,20 @@ async function processJob(ids, refresh) {
           )
             throw Error('文章内嵌页已变化，请核对。')
         }
+        const footer = prefs.tags.map((tag) => '#' + tag).join(' ')
+        if (id === 'csdn' && (!match?.complete || footer !== (platform.managed.footer || ''))) {
+          if (await fields.frame.locator('.modal__publish-article:visible').count())
+            throw Error('已有文章设置，需修改正文时请保留草稿并关闭设置面板后重试。')
+          if (fields.previewOnly) {
+            check()
+            await fields.frame
+              .locator('.nav-tab-group button.nav-tab-btn')
+              .filter({ hasText: /^\s*Markdown\s*$/ })
+              .click({ timeout: 2500 })
+            fields.body = fields.frame.locator('pre.editor__inner[contenteditable=true]')
+            await fields.body.waitFor({ state: 'visible', timeout: 3200 })
+          }
+        }
         const result = await fill(
           fields,
           platform,
@@ -188,7 +202,14 @@ async function processJob(ids, refresh) {
         const topicNote = await applyTopics(fields, platform, current.article, prefs.tags, check)
         check()
         target.detail = '正在处理封面…'
-        const cover = await applyCovers(fields, platform, prefs.covers, check)
+        const cover = await finishMetadata(
+          fields,
+          platform,
+          current.article,
+          prefs,
+          check,
+          (s) => (target.detail = s),
+        )
         check()
         const warning = await editorWarning(id, fields.p)
         if (warning) cover.issues.unshift(warning)

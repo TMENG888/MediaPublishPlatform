@@ -177,9 +177,29 @@
           </div>
           <div id="tagChips"></div>
           <p>
-            知乎、B
-            站、抖音会尝试匹配原生话题。其他平台没有可用的编辑页入口时，文末标签是文本，可在发布前另选原生标签。不会删除你手动选择的话题。
+            知乎、B 站、抖音会尝试匹配原生话题。CSDN
+            和掘金会保留文末标签，按剩余名额添加同名原生标签。已有标签不会自动删除。CSDN 会保存为草稿。
           </p>
+          <label for="category">掘金分类</label>
+          <select class="optInput" id="category">
+            <option value="">根据标题和话题自动选择</option>
+            <option>AI 编程</option>
+            <option>后端</option>
+            <option>前端</option>
+            <option>客户端</option>
+            <option>人工智能</option>
+            <option>开发工具</option>
+            <option>代码人生</option>
+            <option>阅读</option>
+          </select>
+          <label for="summaryText">掘金摘要 <small>选填 · 最多 100 字</small></label>
+          <textarea
+            id="summaryText"
+            class="optInput"
+            rows="3"
+            maxlength="100"
+            placeholder="留空时从正文提取，已有手写摘要会保留"
+          ></textarea>
         </section>
         <section id="covers" hidden>
           <div class="head">
@@ -219,7 +239,10 @@
         <li>
           首次使用会打开独立的浏览器。在对应窗口登录或完成验证后，回到任务面板重试。填写时请保留窗口，暂时不要改动编辑器。
         </li>
-        <li>只处理文章和长文入口。没有文章入口的账号会跳过。平台可能自动保存草稿，应用不会点击发布。</li>
+        <li>
+          只处理文章和长文。CSDN 和掘金会打开文章设置面板。CSDN
+          会保存草稿，掘金会检查自动保存状态。最终发布由你手动确认。
+        </li>
         <li>
           平台可能调整字体、行距、图片宽度或限制文章长度。请逐页核对。写入中断时请先检查已有内容，可用复制正文或导出的
           HTML 补齐。重试会跳过待审核的平台。当前页面的已填片段与原文匹配时会从中断处继续。

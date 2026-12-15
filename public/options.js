@@ -14,7 +14,7 @@ const settings = (() => {
   }
   let selectedSizes = {}
   const key = () => by('url').value.trim().split(/[?#]/)[0].replace(/\/$/, '')
-  const blanks = () => ({ subtitle: '', tags: [], covers: {} })
+  const blanks = () => ({ subtitle: '', tags: [], covers: {}, category: '', summary: '' })
   let active = '',
     model = blanks(),
     sources = {},
@@ -80,6 +80,8 @@ const settings = (() => {
     dirty = !!saved?.dirty
     by('subtitle').value = model.subtitle
     by('shortTitle').value = model.subtitle
+    by('category').value = model.category || ''
+    by('summaryText').value = model.summary || ''
     by('topicText').value = model.tags.map((x) => '#' + x).join(' ')
     counts()
     if (!saved && match() && data.settings) {
@@ -94,6 +96,8 @@ const settings = (() => {
         .then((v) => {
           if (!v || rev !== serial) return
           model = v
+          by('category').value = model.category || ''
+          by('summaryText').value = model.summary || ''
           by('subtitle').value = by('shortTitle').value = model.subtitle
           by('topicText').value = model.tags.map((x) => '#' + x).join(' ')
           restoring = false
@@ -339,6 +343,14 @@ const settings = (() => {
     by('options').querySelector('.optBody').scrollTop = 0
   }
   function init() {
+    by('category').onchange = () => {
+      model.category = by('category').value
+      changed()
+    }
+    by('summaryText').oninput = () => {
+      model.summary = by('summaryText').value
+      changed()
+    }
     for (const id of ['shortTitle', 'subtitle'])
       by(id).oninput = (e) => {
         model.subtitle = e.target.value
