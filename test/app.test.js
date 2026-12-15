@@ -8,6 +8,7 @@ const { enter, fill, trusted, isArticle } = require('../lib/editor')
 const targets = require('../lib/platforms')
 const { pickPage, repeatJob } = require('../lib/reuse')
 const { verifyImages } = require('../lib/editor')
+const { applyTopics } = require('../lib/topics')
 
 const pixel =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
@@ -230,6 +231,12 @@ for (const t of targets.filter((x) => !x.skip))
     assert.ok(f.title && f.body)
     const result = await fill(f, t, article)
     assert.equal(result.state, 'review')
+    const platform = { ...t, managed: {} }
+    assert.equal(
+      await applyTopics(f, platform, article, ['AI', 'AI Agent'], () => {}),
+      '文末标签 2 个。',
+    )
+    assert.equal(platform.managed.footer, '#AI #AI Agent')
     await assert.rejects(fill(f, t, article), /未覆盖/)
     assert.ok(!(await p.evaluate(() => window.submitted)))
     assert.equal(await p.locator('input').inputValue(), article.title)
@@ -340,7 +347,7 @@ test('Douyin selects article tab, opens editor and preserves full title and imag
   assert.match(got.warnings[0], /第 1 张图.*水印/)
   const long = { ...article, title: '测试超长标题：' + '甲'.repeat(35) }
   const adjusted = plan(t, long, -1)
-  assert.equal(adjusted.title, '测试超长标题')
+  assert.equal(adjusted.title, long.title.slice(0, 30))
   assert.equal(adjusted.parts[0].text, long.title)
   assert.ok(!(await p.evaluate(() => window.posted)))
   await p.close()

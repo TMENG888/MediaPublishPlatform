@@ -52,6 +52,7 @@ function match() {
 }
 function update() {
   if (!data) return
+  settings.load()
   const count = ids().length,
     max = data.platforms.filter((t) => !t.skip).length
   $('total').textContent = '已选 ' + count + ' 个'
@@ -63,20 +64,22 @@ function update() {
   $('copy').disabled = $('save').disabled = $('article').hidden
   $('url').disabled = $('clear').disabled = $('read').disabled = $('all').disabled = data.busy
   document.querySelectorAll('.tile input').forEach((i) => (i.disabled = data.busy))
-  $('start').disabled = !data.busy && (!count || !$('url').value.trim())
+  $('start').disabled = !data.busy && (!count || !$('url').value.trim() || settings.loading())
   const previous =
     match() && data.job?.url === data.article.url && !data.job.error ? data.job.targets : []
   const remaining = ids().filter(
-    (id) => !previous.some((t) => t.id === id && t.state === 'review' && t.open !== false),
+    (id) => !previous.some((t) => t.id === id && t.state === 'review' && t.open !== false && !t.changed),
   ).length
-  $('start').dataset.results = count && !remaining ? 'true' : 'false'
+  $('start').dataset.results = count && !remaining && !settings.changed() ? 'true' : 'false'
   $('start').querySelector('span').textContent = data.busy
     ? '查看任务进度'
-    : count && !remaining
-      ? '查看分发结果'
-      : remaining < count
-        ? '继续分发（' + remaining + ' 个平台）'
-        : '一键分发' + (count ? '（' + count + ' 个平台）' : '')
+    : settings.changed() && previous.length
+      ? '更新草稿设置'
+      : count && !remaining
+        ? '查看分发结果'
+        : remaining < count
+          ? '继续分发（' + remaining + ' 个平台）'
+          : '一键分发' + (count ? '（' + count + ' 个平台）' : '')
   $('read').innerHTML = match() ? icon('refresh-cw') + '重新读取' : icon('file-input') + '读取文档'
   const a = data.article
   let summary = '支持飞书新版文档及知识库中的文档'
@@ -139,7 +142,7 @@ function renderJob() {
         '">' +
         status[t.state] +
         '</span><small>' +
-        esc(t.detail) +
+        esc((!data.busy && t.changed && t.state === 'review' ? '有设置尚未应用。' : '') + t.detail) +
         '</small></div>' +
         (focus ? '<button class="link" data-focus="' + t.id + '">打开页面</button>' : '') +
         (focus && !data.busy && t.state !== 'review'
@@ -284,6 +287,8 @@ async function act(op, extra = {}) {
       toast(s.error || '操作未成功')
       return
     }
+    if (op === 'start' || (op === 'retry' && extra.options)) settings.applied()
+    if (op === 'clear') settings.reset()
     await refresh(s)
     if (['read', 'start', 'retry'].includes(op)) openDialog('progress')
   } catch {
@@ -321,7 +326,12 @@ $('read').onclick = () => act('read', { url: $('url').value })
 $('start').onclick = () =>
   data.busy || $('start').dataset.results === 'true'
     ? openDialog('progress')
-    : act('start', { url: $('url').value, ids: ids(), preview: match() ? loaded : null })
+    : act('start', {
+        url: $('url').value,
+        ids: ids(),
+        preview: match() ? loaded : null,
+        options: settings.options(),
+      })
 $('erase').onclick = () => {
   if (confirm('确认清除本机记录和文档预览？平台中的内容不会被删除。')) act('clear')
 }
@@ -329,7 +339,11 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (!b) return
   if (b.hasAttribute('data-close')) b.closest('dialog').close()
-  if (b.hasAttribute('data-retry')) act('retry', { id: b.dataset.retry, job: data.job.id })
+  if (b.hasAttribute('data-retry')) {
+    const options =
+      match() && data.job.url === data.article.url && settings.changed() ? settings.options() : undefined
+    act('retry', { id: b.dataset.retry, job: data.job.id, preview: data.article?.id, options })
+  }
   if (b.dataset.focus) act('focus', { id: b.dataset.focus })
   if (b.id === 'stop') act('stop')
 })
@@ -379,5 +393,6 @@ $('save').onclick = () => {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 3000)
 }
+settings.init()
 paintIcons()
 sync()

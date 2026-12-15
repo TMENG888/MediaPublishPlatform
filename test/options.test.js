@@ -1,0 +1,286 @@
+const { test, before, after } = require('node:test')
+const assert = require('node:assert/strict')
+const { chromium } = require('playwright-core')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { once } = require('node:events')
+const { chooseTitle, topics, examples, presets } = require('../public/rules')
+const { normalizeOptions, optionKey } = require('../lib/options')
+const { applyTopics } = require('../lib/topics')
+const { applyCovers } = require('../lib/covers')
+const { fill } = require('../lib/editor')
+
+let browser
+before(async () => {
+  browser = await chromium.launch({ channel: process.env.TEST_BROWSER || 'chrome' })
+})
+after(async () => {
+  await browser?.close()
+})
+
+test('Use the original first, then the optional subtitle, and clip at grapheme boundaries', () => {
+  const title = '文'.repeat(50)
+  for (const id of ['wechat', 'zhihu', 'bilibili', 'juejin', 'csdn', 'xiaohongshu'])
+    assert.equal(chooseTitle(id, title, '短标题').title, title)
+  assert.equal(chooseTitle('douyin', title, '短标题').title, '短标题')
+  assert.equal(chooseTitle('douyin', title).title, title.slice(0, 30))
+  assert.equal(chooseTitle('douyin', '题'.repeat(29) + '👩‍💻').title.length, 29)
+  assert.equal(chooseTitle('zhihu', title, '短标题', 2).title, '短标')
+  assert.equal(chooseTitle('bilibili', title + '字', '短标题').title, '短标题')
+})
+test('Preserve multiword topics, deduplicate and validate settings', () => {
+  const parsed = topics(examples + ' #ai ＃AI Agent')
+  assert.equal(parsed.length, 8)
+  assert.equal(parsed[2], 'AI Agent')
+  assert.deepEqual(normalizeOptions({ tags: parsed }).tags, parsed)
+  assert.throws(() => normalizeOptions({ covers: { douyinFeed: { image: 'fake' } } }), /封面/)
+  assert.throws(() => normalizeOptions({ tags: ['字'.repeat(71)] }), /话题/)
+  assert.equal(presets.wechat[0] / presets.wechat[1], 2.35)
+  const prefs = normalizeOptions()
+  const updated = { ...prefs, covers: { douyinFeed: { image: 'B' } } }
+  assert.equal(optionKey(prefs, 'wechat'), optionKey(updated, 'wechat'))
+  assert.notEqual(optionKey(prefs, 'douyin'), optionKey(updated, 'douyin'))
+  assert.notEqual(
+    optionKey(updated, 'douyin'),
+    optionKey({ ...prefs, covers: { douyin: { image: 'B' } } }, 'douyin'),
+  )
+})
+test('Editor updates only its own topic suffix and preserves user edits', async () => {
+  const p = await browser.newPage()
+  await p.setContent('<input value="题目"><div contenteditable="true"><p>正文</p></div>')
+  const fields = { title: p.locator('input'), body: p.locator('div'), frame: p.mainFrame(), p }
+  const t = { id: 'wechat', managed: {} }
+  const article = { title: '题目', parts: [{ text: '正文' }] }
+  const run = (tags) => applyTopics(fields, t, article, tags, () => {})
+  await run(['AI Agent', '智能体'])
+  await run(['AI Agent', '智能体'])
+  assert.equal((await fields.body.innerText()).split('#').length, 3)
+  await run(['开发'])
+  assert.equal(t.managed.footer, '#开发')
+  await run([])
+  assert.equal((await fields.body.innerText()).trim(), '正文')
+  await fields.body.fill('作者修改')
+  await assert.rejects(() => run(['AI']), /正文有改动/)
+  await assert.rejects(() => fill(fields, t, article, undefined, undefined, true), /不一致/)
+  assert.equal(await fields.body.innerText(), '作者修改')
+  await p.close()
+})
+
+test('Zhihu accepts exact native matches and puts only the remaining tags at the end', async () => {
+  const p = await browser.newPage()
+  await p.setContent(
+    '<textarea>题目</textarea><main contenteditable="true"><p>正文</p></main><section><div><div><div><input aria-label="搜索话题"></div></div></div><aside></aside></section><div class="Popover-content"><button onclick="throw Error()">AI技术</button><button onclick="document.querySelector(\'aside\').textContent=this.innerText">AI</button></div>',
+  )
+  const t = { id: 'zhihu', managed: {} }
+  const fields = { title: p.locator('textarea'), body: p.locator('main'), frame: p.mainFrame(), p }
+  const note = await applyTopics(
+    fields,
+    t,
+    { title: '题目', parts: [{ text: '正文' }] },
+    ['AI', '智能体'],
+    () => {},
+  )
+  assert.equal(note, '原生话题 1 个。文末标签 1 个。')
+  assert.equal(t.managed.footer, '#智能体')
+  await p.close()
+})
+
+test('Markdown textarea keeps spaces within a tag on edits', async () => {
+  const p = await browser.newPage()
+  await p.setContent('<input value="标题"><textarea>正文</textarea>')
+  const t = { id: 'juejin', markdown: true, managed: {} }
+  const fields = { p, title: p.locator('input'), body: p.locator('textarea'), frame: p.mainFrame() }
+  const run = (tags) =>
+    applyTopics(fields, t, { title: '标题', parts: [{ md: '正文' }] }, tags, () => {})
+  await run(['AIAgent'])
+  await run(['AI Agent'])
+  assert.equal((await fields.body.inputValue()).trimEnd().endsWith('#AI Agent'), true)
+  await run([])
+  assert.equal((await fields.body.inputValue()).trim(), '正文')
+  await p.close()
+})
+test('Each article cover adapter sends a JPEG only to its dedicated field', async () => {
+  const p = await browser.newPage()
+  const image = await p.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg'))
+  const fields = { p, frame: p.mainFrame() }
+  const fixtures = {
+    wechat:
+      '<div id="js_cover_area" style="height:50px"><div class="js_cover_preview_new" style="height:30px"></div></div>',
+    zhihu: '<div class="UploadPicture-wrapper"><input type=file class="UploadPicture-input"></div>',
+    bilibili:
+      '<div class="form-item"><span>自定义封面</span><div class="form-item-control"><div class="cover"><input type=file></div></div></div>',
+    juejin: '<div class="coverselector_container"><input type=file></div>',
+    csdn: '<div class="cover-upload"><input type=file></div>',
+    xiaohongshu: '<div class="cover-preview"><input type=file aria-label="选择封面配图"></div>',
+  }
+  for (const [id, markup] of Object.entries(fixtures)) {
+    await p.setContent('<input id="body-upload" type="file">' + markup)
+    await p.evaluate(() => {
+      const target =
+        document.querySelector('#js_cover_area') || document.querySelector('input:not(#body-upload)')
+      target.addEventListener(target.id ? 'drop' : 'change', (e) => {
+        const file = (e.dataTransfer || target).files[0]
+        window.lastCover = file.name
+        const src = URL.createObjectURL(file)
+        if (target.id) target.firstElementChild.style.backgroundImage = 'url(' + src + ')'
+        else {
+          const img = new Image()
+          img.src = src
+          target.parentElement.append(img)
+        }
+      })
+    })
+    const result = await applyCovers(
+      fields,
+      { id, managed: {} },
+      { [id]: { image, width: 300, height: 150 } },
+      () => {},
+    )
+    assert.deepEqual(result.issues, [], id)
+    assert.equal(await p.evaluate(() => window.lastCover), id + '-300x150.jpg')
+    assert.equal(await p.locator('#body-upload').evaluate((el) => el.files.length), 0)
+  }
+  await p.close()
+})
+function area(id, title, button) {
+  return (
+    '<div class="new-layout-abc"><span>' +
+    title +
+    '</span><div class="content-child-abc"><div class="content-upload-abc"><button onclick="this.nextSibling.click()">' +
+    button +
+    '</button><input id="' +
+    id +
+    '" hidden type="file" accept="image/*" onchange="loaded(this)"></div></div></div>'
+  )
+}
+const mockEditor =
+  '<div class="article-title"><textarea maxlength="30"></textarea></div><div contenteditable="true" class="ProseMirror" style="min-height:60px"></div>' +
+  area('feed', '文章头图', '点击上传图片') +
+  area('profile', '封面设置', '点击上传封面图') +
+  '<button onclick="window.sent=true">发布</button><dialog>裁剪<button onclick="accept()">确认</button></dialog><script>window.uploads=[];function preview(el){const img=new Image();img.src=URL.createObjectURL(el.files[0]);el.parentElement.append(img)}function loaded(el){uploads.push(el.files[0].name);if(el.id==="profile")document.querySelector("dialog").showModal();else preview(el)}function accept(){preview(document.querySelector("#profile"));document.querySelector("dialog").close()}</script>'
+
+test('Local workbench groups crops, keeps two Douyin uploads separate and resumes after cropping', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'draftflow-test-'))
+  process.env.PORT = '0'
+  process.env.DRAFTFLOW_DATA_DIR = dir
+  const url = 'https://demo.feishu.cn/docx/testAbc123'
+  const article = {
+    title: '原题'.repeat(25),
+    images: 0,
+    count: 2,
+    warnings: [],
+    parts: [{ text: '正文', html: '<p>正文</p>', md: '正文' }],
+  }
+  fs.writeFileSync(
+    path.join(dir, 'preview.json'),
+    JSON.stringify({ article, url, id: 'test123', time: Date.now() }),
+  )
+  const ctx = await browser.newContext()
+  await ctx.route('**/*', (r) => r.fulfill({ body: mockEditor, contentType: 'text/html;charset=utf-8' }))
+  const editor = await ctx.newPage()
+  await editor.goto('https://creator.douyin.com/article/edit')
+  const server = require('../server').start(new Map([['douyin', editor]]))
+  const p = await browser.newPage({ viewport: { width: 1366, height: 820 } })
+  t.after(async () => {
+    await p.close()
+    await ctx.close()
+    server.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  await onceIfNeeded(server)
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.setDefaultTimeout(6500)
+  const base = 'http://127.0.0.1:' + server.address().port
+  await p.goto(base)
+  await p.waitForSelector('#article h1')
+  await p.fill('#subtitle', '特定短标题')
+  await p.click('#setTopics')
+  await p.click('#examples')
+  assert.equal(await p.locator('#tagChips button').count(), 8)
+  await p.click('[data-tab=covers]')
+  const choose = async (selector, color) => {
+    const img = await p.evaluate((color) => {
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 300, 150)
+      return canvas.toDataURL()
+    }, color)
+    const [picker] = await Promise.all([p.waitForEvent('filechooser'), p.click(selector)])
+    await picker.setFiles({
+      name: 'test.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(img.split(',')[1], 'base64'),
+    })
+    await p.waitForSelector('#doneOptions:enabled')
+  }
+  await choose('[data-ids="xiaohongshu,douyin"]', 'red')
+  await p.waitForSelector('[data-id=douyin] img')
+  await p.click('[data-id=douyin] [data-do=remove]')
+  await p.locator('[data-id=xiaohongshu]').getByText('复用到同组空位').click()
+  await p.waitForSelector('[data-id=douyin] img')
+  await choose('#mainCover', 'blue')
+  await p.waitForSelector('[data-id=wechat] img')
+  assert.equal(await p.locator('[data-id=douyinFeed] img').count(), 0)
+  await choose('[data-id=douyinFeed] [data-do=choose]', 'green')
+  await p.waitForSelector('[data-id=douyinFeed] img')
+  const get = (id) => p.locator('[data-id=' + id + '] img').getAttribute('src')
+  assert.equal(await get('douyin'), await get('xiaohongshu'))
+  assert.notEqual(await get('douyin'), await get('douyinFeed'))
+  await p.click('#doneOptions')
+  await p.click('#all')
+  await p.locator('.tile input[value=douyin]').check()
+  const waitDone = async () => {
+    await p.waitForSelector('#stop')
+    await p.waitForSelector('#stop', { state: 'detached', timeout: 15000 })
+  }
+  await p.click('#start')
+  await waitDone()
+  assert.match(await p.innerText('#jobList'), /确认裁剪/)
+  assert.equal(await editor.inputValue('textarea'), '特定短标题')
+  await editor.click('dialog button')
+  await p.click('[data-retry=douyin]')
+  await waitDone()
+  assert.match(await p.innerText('#jobList'), /待审核/)
+  assert.deepEqual(await editor.evaluate(() => uploads), [
+    'douyin-1080x1440.jpg',
+    'douyinFeed-1080x1620.jpg',
+  ])
+  const saved = await (await p.request.get(base + '/api/settings/test123')).json()
+  assert.equal(saved.covers.wechat.width, 1175)
+  assert.equal(saved.covers.wechat.height, 500)
+  for (const [slot, file] of [
+    ['douyin', 'profile'],
+    ['douyinFeed', 'feed'],
+  ]) {
+    const uploaded = await editor.locator('#' + file).evaluate(
+      async (el) =>
+        new Promise((resolve) => {
+          const r = new FileReader()
+          r.onload = () => resolve(r.result)
+          r.readAsDataURL(el.files[0])
+        }),
+    )
+    assert.equal(uploaded === saved.covers[slot].image, true)
+  }
+  await p.reload()
+  await p.waitForFunction(() => document.querySelector('#coverCount').textContent === '8 个')
+  await p.click('#all')
+  await p.locator('.tile input[value=douyin]').check()
+  await p.fill('#subtitle', '修改后短标题')
+  await p.click('#start')
+  await waitDone()
+  assert.match(await p.innerText('#jobList'), /待审核/)
+  assert.equal(await editor.inputValue('textarea'), '修改后短标题')
+  assert.equal((await editor.innerText('.ProseMirror')).split('#').length, 9)
+  assert.equal(await editor.evaluate(() => uploads.length), 2)
+  assert.equal(ctx.pages().length, 1)
+  assert.ok(!(await editor.evaluate(() => window.sent)))
+  assert.ok(!fs.readFileSync(path.join(dir, 'history.json'), 'utf8').includes('base64'))
+  assert.deepEqual(errors, [])
+})
+async function onceIfNeeded(server) {
+  if (!server.listening) await once(server, 'listening')
+}

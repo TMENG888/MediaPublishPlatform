@@ -8,12 +8,16 @@ const { normalize } = require('./lib/source-url')
 const { read } = require('./lib/import')
 const { enter, trusted, fill, navigate } = require('./lib/editor')
 const platforms = require('./lib/platforms')
-const port = Number(process.env.PORT || 4318),
-  host = '127.0.0.1:' + port
-const folder = path.join(__dirname, '.local')
+const { normalizeOptions, optionKey, hash } = require('./lib/options')
+const { applyTopics } = require('./lib/topics')
+const { applyCovers } = require('./lib/covers')
+const port = Number(process.env.PORT || 4318)
+let host = '127.0.0.1:' + port
+const folder = process.env.DRAFTFLOW_DATA_DIR || path.join(__dirname, '.local')
 fs.mkdirSync(folder, { recursive: true })
 const cacheFile = path.join(folder, 'preview.json')
 const historyFile = path.join(folder, 'history.json')
+const settingsFile = path.join(folder, 'settings.json')
 const load = (file, fallback) => {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -22,6 +26,19 @@ const load = (file, fallback) => {
   }
 }
 const history = load(historyFile, [])
+let saved = load(settingsFile, null)
+const optionsFor = (url) => (saved?.url === url ? saved.options : normalizeOptions())
+const keyFor = (url, id) => (saved?.url === url ? saved.keys[id] : '')
+function saveOptions(url, input) {
+  if (input === undefined) return
+  const options = normalizeOptions(input)
+  const keys = Object.fromEntries(
+    platforms.filter((p) => !p.skip).map((p) => [p.id, optionKey(options, p.id)]),
+  )
+  const next = { url, options, keys }
+  fs.writeFileSync(settingsFile, JSON.stringify(next))
+  saved = next
+}
 let current = load(cacheFile, null),
   source,
   job,
@@ -52,9 +69,14 @@ function snapshot() {
   return {
     busy,
     article,
+    settings: !!current && saved?.url === current.url,
     job: job && {
       ...job,
-      targets: job.targets.map((t) => ({ ...t, open: alive(pages.get(t.id)) === true })),
+      targets: job.targets.map((t) => ({
+        ...t,
+        changed: (t.optionKey || '') !== keyFor(job.url, t.id),
+        open: alive(pages.get(t.id)) === true,
+      })),
     },
     history,
     platforms: platforms.map(({ id, name, type, skip }) => ({ id, name, type, skip })),
@@ -66,6 +88,7 @@ function record() {
     time: job.time,
     title: current?.article.title,
     preview: current?.id,
+    document: hash(job.url),
     targets: job.targets,
   }
   if (history[0]?.id === row.id) history.shift()
@@ -95,10 +118,22 @@ async function processJob(ids, refresh) {
     }
     if (current.article.warnings.length) throw Error(current.article.warnings.join(' '))
     task.phase = 'filling'
+    const prefs = optionsFor(task.url)
     for (const id of ids) {
       if (task.stopped) break
       const target = task.targets.find((x) => x.id === id)
-      const platform = platforms.find((x) => x.id === id)
+      if (!target.managed) {
+        const previous = history
+          .filter((row) => row.document === hash(task.url))
+          .map((row) => row.targets.find((t) => t.id === id))
+          .find((t) => t?.managed)
+        target.managed = structuredClone(previous?.managed || {})
+      }
+      const platform = {
+        ...platforms.find((x) => x.id === id),
+        subtitle: prefs.subtitle,
+        managed: target.managed,
+      }
       let p = pages.get(id)
       const sameDocument = target.state !== 'queued'
       Object.assign(target, { state: 'working', detail: '正在打开文章编辑页…' })
@@ -123,6 +158,7 @@ async function processJob(ids, refresh) {
           Object.assign(target, fields)
           continue
         }
+        if (!match?.resume || p !== fields.p) platform.managed = target.managed = {}
         const check = () => {
           if (task.stopped) throw Error('任务已停止，请核对页面已有内容。')
           if (!trusted(fields.p, platform)) throw Error('编辑页已切换，写入已停止。')
@@ -134,17 +170,24 @@ async function processJob(ids, refresh) {
           )
             throw Error('文章内嵌页已变化，请核对。')
         }
-        Object.assign(
-          target,
-          await fill(
-            fields,
-            platform,
-            current.article,
-            check,
-            (s) => (target.detail = s),
-            !!match?.resume && p === fields.p,
-          ),
+        const result = await fill(
+          fields,
+          platform,
+          current.article,
+          check,
+          (s) => (target.detail = s),
+          !!match?.resume && p === fields.p,
         )
+        check()
+        target.detail = '正在核对话题标签…'
+        const topicNote = await applyTopics(fields, platform, current.article, prefs.tags, check)
+        check()
+        target.detail = '正在处理封面…'
+        const cover = await applyCovers(fields, platform, prefs.covers, check)
+        check()
+        target.optionKey = keyFor(task.url, id)
+        target.state = cover.issues.length ? 'manual' : result.state
+        target.detail = [...cover.issues, ...cover.notes, topicNote, result.detail].join('')
       } catch (e) {
         Object.assign(target, { state: 'manual', detail: errorText(e) })
       }
@@ -186,6 +229,8 @@ async function action(a) {
     job = null
     fs.rmSync(cacheFile, { force: true })
     fs.rmSync(historyFile, { force: true })
+    saved = null
+    fs.rmSync(settingsFile, { force: true })
     return
   }
   if (a.op === 'retry') {
@@ -194,6 +239,8 @@ async function action(a) {
       .filter((t) => t.state !== 'review' && (!a.id || a.id === t.id))
       .map((t) => t.id)
     if (!job.error && !ids.length) throw Error('没有待重试的平台。')
+    if (a.options !== undefined && a.preview === current?.id && job.url === current?.url)
+      saveOptions(job.url, a.options)
     void processJob(ids, !!job.error)
     return
   }
@@ -204,8 +251,13 @@ async function action(a) {
       .map((t) => t.id)
     if (a.op === 'start' && !ids.length) throw Error('请选择至少一个文章平台。')
     if (a.op === 'start') {
+      saveOptions(url, a.options)
       const remaining = repeatJob(job, current, url, ids, a.preview, pages)
       if (remaining !== false) {
+        for (const id of ids) {
+          const target = job.targets.find((t) => t.id === id)
+          if ((target.optionKey || '') !== keyFor(url, id) && !remaining.includes(id)) remaining.push(id)
+        }
         if (remaining.length) void processJob(remaining, false)
         return
       }
@@ -247,15 +299,17 @@ const server = http.createServer(async (req, res) => {
       if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json')
         return send(res, {}, 403)
       let body = ''
+      req.setEncoding('utf8')
       for await (const chunk of req) {
         body += chunk
-        if (body.length > 8192) throw Error('请求过长')
+        if (body.length > 32000000) throw Error('封面总大小过大，请减少图片或缩小尺寸。')
       }
       await action(JSON.parse(body))
       return send(res, snapshot())
     }
     if (req.method !== 'GET') return send(res, {}, 405)
     if (url === '/api/state') return send(res, snapshot())
+    if (current && url === '/api/settings/' + current.id) return send(res, optionsFor(current.url))
     if (current && url === '/api/preview/' + current.id) return send(res, current.article.parts)
     const file = assets.get(url === '/' ? '/index.html' : url)
     if (!file) return send(res, {}, 404)
@@ -297,6 +351,7 @@ function start(tabs = new Map(), sourceTab) {
   if (attached) useContext(attached.context())
   for (const [id, page] of tabs) if (alive(page)) pages.set(id, page)
   return server.listen(port, '127.0.0.1', () => {
+    host = '127.0.0.1:' + server.address().port
     console.log('DraftFlow  http://' + host)
     openApp()
   })

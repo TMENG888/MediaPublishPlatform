@@ -6,6 +6,9 @@
     <title>稿桥 DraftFlow · 文章分发</title>
     <link rel="icon" href="/brand.svg" />
     <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/options.css" />
+    <script defer src="/rules.js"></script>
+    <script defer src="/options.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -54,6 +57,29 @@
                 <button id="read" class="secondary"></button>
               </div>
               <div id="summary" role="status"></div>
+              <div class="settings">
+                <div class="head">
+                  <label for="subtitle">副标题 <small>选填 · 仅在原题超限时使用</small></label
+                  ><button class="link small" id="titleCheck">各平台标题</button>
+                </div>
+                <div class="field">
+                  <i data-i="type"></i
+                  ><input id="subtitle" maxlength="180" placeholder="留空时按平台上限截取原题" /><span
+                    id="subtitleCount"
+                    >0 / 30</span
+                  >
+                </div>
+                <div class="metaButtons">
+                  <button id="setTopics">
+                    <i data-i="hash"></i>话题标签 <span id="tagCount">添加</span
+                    ><i data-i="chevron-right"></i>
+                  </button>
+                  <button id="setCovers">
+                    <i data-i="image"></i>文章封面 <span id="coverCount">上传</span
+                    ><i data-i="chevron-right"></i>
+                  </button>
+                </div>
+              </div>
             </section>
             <section class="panel targets">
               <div class="head">
@@ -110,6 +136,71 @@
         <div id="list" class="panel"></div>
       </section>
     </main>
+    <dialog id="options">
+      <div class="head">
+        <h2>分发设置</h2>
+        <button data-close aria-label="关闭"><i data-i="x"></i></button>
+      </div>
+      <div class="optTabs">
+        <button data-tab="titles">平台标题</button><button data-tab="topics">话题标签</button
+        ><button data-tab="covers">文章封面</button>
+      </div>
+      <div class="optBody">
+        <section id="titles">
+          <p>
+            原题能完整放下时优先用原题。超限时优先使用副标题，仍超限会按字数截取。短标题平台的正文首行保留完整原题。
+          </p>
+          <label for="shortTitle">副标题（选填）</label>
+          <input
+            id="shortTitle"
+            class="optInput"
+            maxlength="180"
+            placeholder="留空时按平台上限截取原题"
+          />
+          <div id="titleRows"></div>
+        </section>
+        <section id="topics" hidden>
+          <p>用 #、逗号或换行分隔。标签内可以有空格。优先匹配平台的同名话题，其余标签放在文末。</p>
+          <div class="head">
+            <label for="topicText">话题标签</label
+            ><button id="examples" class="link small">填入 AI 示例</button>
+          </div>
+          <textarea
+            id="topicText"
+            class="optInput"
+            rows="4"
+            placeholder="#AI #人工智能 #AI Agent"
+          ></textarea>
+          <div class="head">
+            <small id="topicSummary" aria-live="polite"></small
+            ><button id="clearTopics" class="link small">清空</button>
+          </div>
+          <div id="tagChips"></div>
+          <p>
+            知乎、B
+            站、抖音会尝试匹配原生话题。其他平台没有可用的编辑页入口时，文末标签是文本，可在发布前另选原生标签。不会删除你手动选择的话题。
+          </p>
+        </section>
+        <section id="covers" hidden>
+          <p>
+            相同比例可共用一张图。通用图只填空位，抖音推荐流头图单独上传。各尺寸为裁剪预设，以平台预览为准。
+          </p>
+          <div class="head">
+            <button id="mainCover" class="secondary"><i data-i="image-up"></i>通用图填充空位</button
+            ><button class="link small" id="removeAllCovers">清空封面</button>
+          </div>
+          <input id="chooseImage" type="file" accept="image/jpeg,image/png,image/webp" hidden />
+          <div id="coverRows"></div>
+          <p>
+            支持 JPG、PNG 和
+            WebP。若平台只在发布设置中提供封面，或需要确认裁剪，请下载对应尺寸后手动补齐。
+          </p>
+        </section>
+      </div>
+      <div class="optEnd">
+        <small>设置仅用于当前文档</small><button id="doneOptions" class="primary">完成</button>
+      </div>
+    </dialog>
     <dialog id="guide">
       <div class="head">
         <h2>使用帮助</h2>
@@ -127,7 +218,9 @@
           平台可能调整字体、行距、图片宽度或限制文章长度。请逐页核对。写入中断时请先检查已有内容，可用复制正文或导出的
           HTML 补齐。重试会跳过待审核的平台。当前页面的已填片段与原文匹配时会从中断处继续。
         </li>
-        <li>标题超限时会使用短标题，并将完整原题放在正文开头。请检查图片是否已保存及平台提示。</li>
+        <li>
+          标题超限时优先使用副标题，未填则按平台上限截取原题。完整原题保留在正文开头。可在分发前选填标签和封面，也可更新已打开的草稿。
+        </li>
         <li>
           应用仅在本机运行。清除预览和记录不会注销浏览器登录，也不会删除平台草稿。关闭服务前请自行保存需要保留的草稿。
         </li>
