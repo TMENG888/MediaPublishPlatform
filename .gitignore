@@ -1,0 +1,8 @@
+node_modules/
+.local/
+*.log
+.env*
+coverage/
+test-results/
+*.local.*
+*.zip

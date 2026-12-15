@@ -1,0 +1,257 @@
+const http = require('node:http'),
+  fs = require('node:fs'),
+  path = require('node:path')
+const { randomUUID } = require('node:crypto')
+const { newPage } = require('./lib/browser')
+const { normalize } = require('./lib/source-url')
+const { read } = require('./lib/import')
+const { enter, trusted, fill, getFields } = require('./lib/editor')
+const platforms = require('./lib/platforms')
+const port = Number(process.env.PORT || 4318),
+  host = '127.0.0.1:' + port
+const folder = path.join(__dirname, '.local')
+fs.mkdirSync(folder, { recursive: true })
+const cacheFile = path.join(folder, 'preview.json')
+const historyFile = path.join(folder, 'history.json')
+const load = (file, fallback) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+const history = load(historyFile, [])
+let current = load(cacheFile, null),
+  source,
+  job,
+  busy = false
+const pages = new Map()
+function alive(p) {
+  return p && !p.isClosed()
+}
+function errorText(e) {
+  if (e.name === 'TimeoutError') return '页面响应超时，请确认网络并打开相应页面后重试。'
+  if (/closed|destroyed|detached|Target crashed/i.test(e.message)) return '页面已关闭或刷新，请重试。'
+  if (/^[a-z]|^page\.|^locator\./i.test(e.message))
+    return '页面加载或写入失败，请检查登录、网络和编辑器后重试。'
+  return e.message.slice(0, 180)
+}
+function snapshot() {
+  const article = current && {
+    ...current.article,
+    parts: undefined,
+    id: current.id,
+    url: current.url,
+    time: current.time,
+  }
+  return {
+    busy,
+    article,
+    job,
+    history,
+    platforms: platforms.map(({ id, name, type, skip }) => ({ id, name, type, skip })),
+  }
+}
+function record() {
+  const row = { id: job.id, time: job.time, title: current?.article.title, targets: job.targets }
+  if (history[0]?.id === row.id) history.shift()
+  history.unshift(row)
+  history.splice(30)
+  fs.writeFileSync(historyFile, JSON.stringify(history))
+}
+async function processJob(ids, refresh) {
+  const task = job
+  busy = true
+  task.error = ''
+  task.stopped = false
+  try {
+    if (refresh || current?.url !== task.url) {
+      task.phase = 'reading'
+      task.detail = '正在连接飞书…'
+      if (!alive(source)) {
+        source = await newPage()
+        await source.exposeFunction('draftProgress', (id, size) => {
+          if (job?.id === id) job.detail = '正在读取飞书文档，已扫描 ' + size + ' 个区块'
+        })
+      }
+      const article = await read(source, task.url, task.id)
+      if (task.stopped) return
+      current = { article, url: task.url, id: randomUUID(), time: Date.now() }
+      fs.writeFileSync(cacheFile, JSON.stringify(current))
+    }
+    if (current.article.warnings.length) throw Error(current.article.warnings.join(' '))
+    task.phase = 'filling'
+    for (const id of ids) {
+      if (task.stopped) break
+      const target = task.targets.find((x) => x.id === id)
+      const platform = platforms.find((x) => x.id === id)
+      let p = pages.get(id)
+      Object.assign(target, { state: 'working', detail: '正在打开文章编辑页…' })
+      try {
+        if (!alive(p)) {
+          p = await newPage()
+          pages.set(id, p)
+        }
+        await p.bringToFront()
+        if (!(await getFields(p, platform))) {
+          await p.goto(platform.url, { waitUntil: 'domcontentloaded', timeout: 35000 })
+          await p.waitForTimeout(1300)
+        }
+        if (task.stopped) break
+        const fields = await enter(p, platform, (n) => pages.set(id, n))
+        if (fields.state) {
+          Object.assign(target, fields)
+          continue
+        }
+        const check = () => {
+          if (task.stopped) throw Error('任务已停止，请核对页面已有内容。')
+          if (!trusted(fields.p, platform)) throw Error('编辑页已切换，写入已停止。')
+        }
+        Object.assign(
+          target,
+          await fill(fields, platform, current.article, check, (s) => (target.detail = s)),
+        )
+      } catch (e) {
+        Object.assign(target, { state: 'manual', detail: errorText(e) })
+      }
+    }
+  } catch (e) {
+    task.error = errorText(e)
+  } finally {
+    if (task.stopped)
+      for (const t of task.targets)
+        if (['working', 'queued'].includes(t.state))
+          Object.assign(t, { state: 'manual', detail: '已停止，请检查当前内容。' })
+    if (task.targets.length && task.phase === 'filling') {
+      try {
+        record()
+      } catch {
+        task.error = '本机无法保存记录，请检查磁盘空间。'
+      }
+    }
+    task.phase = task.error ? 'error' : task.stopped ? 'stopped' : 'done'
+    task.detail = ''
+    busy = false
+  }
+}
+async function action(a) {
+  if (a.op === 'focus') {
+    const p = a.id === 'source' ? source : pages.get(a.id)
+    if (!alive(p)) throw Error('该窗口已关闭，请重试。')
+    await p.bringToFront()
+    return
+  }
+  if (a.op === 'stop' && busy) {
+    job.stopped = true
+    return
+  }
+  if (busy) throw Error('当前任务正在运行。')
+  if (a.op === 'clear') {
+    history.length = 0
+    current = null
+    job = null
+    fs.rmSync(cacheFile, { force: true })
+    fs.rmSync(historyFile, { force: true })
+    return
+  }
+  if (a.op === 'retry') {
+    if (!job || job.id !== a.job) throw Error('任务已变化，请刷新页面。')
+    const ids = job.targets
+      .filter((t) => t.state !== 'review' && (!a.id || a.id === t.id))
+      .map((t) => t.id)
+    if (!job.error && !ids.length) throw Error('没有待重试的平台。')
+    void processJob(ids, !!job.error)
+    return
+  }
+  if (a.op === 'start' || a.op === 'read') {
+    const url = normalize(a.url)
+    const ids = platforms
+      .filter((t) => !t.skip && Array.isArray(a.ids) && a.ids.includes(t.id) && a.op === 'start')
+      .map((t) => t.id)
+    if (a.op === 'start' && !ids.length) throw Error('请选择至少一个文章平台。')
+    job = {
+      id: randomUUID(),
+      url,
+      time: Date.now(),
+      targets: ids.map((id) => ({ id, state: 'queued', detail: '等待处理' })),
+    }
+    pages.clear()
+    void processJob(ids, a.op === 'read' || current?.id !== a.preview)
+    return
+  }
+  throw Error('操作无效。')
+}
+function send(res, x, code = 200) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(x))
+}
+const assets = new Map()
+for (const dir of ['public', 'node_modules/lucide-static/icons', 'node_modules/simple-icons/icons']) {
+  const prefix = dir === 'public' ? '/' : dir.includes('lucide') ? '/icons/' : '/brands/'
+  for (const name of fs.readdirSync(path.join(__dirname, dir)))
+    if (/\.(svg|html|js|css)$/.test(name)) assets.set(prefix + name, path.join(__dirname, dir, name))
+}
+const server = http.createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
+  )
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  if (req.headers.host !== host || (req.headers['sec-fetch-site'] === 'cross-site' && req.url !== '/'))
+    return send(res, {}, 403)
+  const url = req.url
+  try {
+    if (req.method === 'POST' && url === '/api/action') {
+      if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json')
+        return send(res, {}, 403)
+      let body = ''
+      for await (const chunk of req) {
+        body += chunk
+        if (body.length > 8192) throw Error('请求过长')
+      }
+      await action(JSON.parse(body))
+      return send(res, snapshot())
+    }
+    if (req.method !== 'GET') return send(res, {}, 405)
+    if (url === '/api/state') return send(res, snapshot())
+    if (current && url === '/api/preview/' + current.id) return send(res, current.article.parts)
+    const file = assets.get(url === '/' ? '/index.html' : url)
+    if (!file) return send(res, {}, 404)
+    const types = {
+      '.js': 'application/javascript',
+      '.css': 'text/css',
+      '.svg': 'image/svg+xml',
+      '.html': 'text/html',
+    }
+    res.writeHead(200, { 'Content-Type': types[path.extname(file)] + '; charset=utf-8' })
+    fs.createReadStream(file).pipe(res)
+  } catch (e) {
+    send(res, { error: errorText(e) }, 400)
+  }
+})
+const openApp = () => {
+  if (process.argv.includes('--open') && process.platform === 'win32')
+    require('node:child_process').execFile('explorer.exe', ['http://' + host + '/'])
+}
+server.on('error', async (err) => {
+  if (err.code === 'EADDRINUSE') {
+    try {
+      const state = await fetch('http://' + host + '/api/state', {
+        redirect: 'error',
+        signal: AbortSignal.timeout(2000),
+      })
+      if ((await state.json()).platforms?.[0]?.id === 'wechat') {
+        openApp()
+        return
+      }
+    } catch {}
+  }
+  console.error(err.message)
+  process.exitCode = 1
+})
+server.listen(port, '127.0.0.1', () => {
+  console.log('DraftFlow  http://' + host)
+  openApp()
+})

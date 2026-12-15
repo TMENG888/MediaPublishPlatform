@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>稿桥 DraftFlow · 文章分发</title>
+    <link rel="icon" href="/brand.svg" />
+    <link rel="stylesheet" href="/app.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <img src="/brand.svg" width="36" height="36" alt="" />稿桥 <b>DraftFlow</b>
+        </div>
+        <nav>
+          <button id="home" class="active"><i data-i="layout-grid"></i>分发工作台</button
+          ><button id="records"><i data-i="history"></i>任务记录</button>
+        </nav>
+        <div class="tools">
+          <span id="online"><s></s>本地服务在线</span
+          ><button id="help"><i data-i="circle-help"></i>使用帮助</button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="work">
+        <div class="intro">
+          <div>
+            <h1>文章分发</h1>
+            <p>从飞书导入图文，一键填入多个平台的文章编辑器。</p>
+          </div>
+          <span class="shield"><i data-i="shield-check"></i>人工审核模式</span>
+        </div>
+        <div class="grid">
+          <div class="left">
+            <section class="panel source">
+              <div class="head">
+                <h2><i data-i="link-2"></i><label for="url">飞书文档</label></h2>
+                <button id="origin" class="link small">查看原文<i data-i="arrow-up-right"></i></button>
+              </div>
+              <div class="entry">
+                <div class="field">
+                  <i data-i="file-text"></i
+                  ><input
+                    type="url"
+                    spellcheck="false"
+                    placeholder="粘贴飞书文档链接"
+                    id="url"
+                    autocomplete="off"
+                  /><button id="clear" title="清空链接" aria-label="清空链接"><i data-i="x"></i></button>
+                </div>
+                <button id="read" class="secondary"></button>
+              </div>
+              <div id="summary" role="status"></div>
+            </section>
+            <section class="panel targets">
+              <div class="head">
+                <h2><i data-i="layers"></i>目标平台<span id="total"></span></h2>
+                <button id="all" class="link">全选</button>
+              </div>
+              <div class="tiles" id="tiles"></div>
+              <button id="start" class="primary"><i data-i="send"></i><span>一键分发</span></button>
+              <div class="note"><i data-i="lock-keyhole"></i>仅填入编辑页，等待你审核后手动发布</div>
+            </section>
+          </div>
+          <section class="panel preview" id="preview">
+            <div class="head">
+              <h2><i data-i="book-open"></i>文档预览</h2>
+              <div class="controls">
+                <div class="switch">
+                  <button id="desktop" title="电脑预览" aria-label="电脑预览" aria-pressed="true">
+                    <i data-i="monitor"></i></button
+                  ><button id="phone" title="手机预览" aria-label="手机预览" aria-pressed="false">
+                    <i data-i="smartphone"></i>
+                  </button>
+                </div>
+                <button id="expand" title="全屏预览" aria-label="全屏预览">
+                  <i data-i="maximize-2"></i>
+                </button>
+              </div>
+            </div>
+            <div id="reader" tabindex="0" aria-label="文章内容">
+              <div id="empty">
+                <div class="paper">
+                  <i data-i="file-text"></i><b><i data-i="scan-line"></i></b>
+                </div>
+                <h3>等待读取文档</h3>
+                <p>输入飞书链接后，可在这里检查图文排版</p>
+              </div>
+              <article hidden id="article"></article>
+            </div>
+            <div class="foot">
+              <button id="copy"><i data-i="copy"></i>复制正文</button
+              ><button id="save"><i data-i="download"></i>导出图文</button
+              ><button id="top"><i data-i="arrow-up-to-line"></i>回到顶部</button>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section id="logs" hidden>
+        <div class="intro">
+          <div>
+            <h1>任务记录</h1>
+            <p>最近 30 次分发记录仅保存在此电脑上。</p>
+          </div>
+          <button id="erase" class="secondary">清除本地记录和预览</button>
+        </div>
+        <div id="list" class="panel"></div>
+      </section>
+    </main>
+    <dialog id="guide">
+      <div class="head">
+        <h2>使用帮助</h2>
+        <button data-close aria-label="关闭"><i data-i="x"></i></button>
+      </div>
+      <ol>
+        <li>
+          粘贴飞书文档链接。可先读取并检查预览，也可以直接一键分发。已读文档按预览版本填写，原文有更新时请重新读取。
+        </li>
+        <li>
+          首次使用会打开独立的浏览器。在对应窗口登录或完成验证后，回到任务面板重试。填写时请保留窗口，暂时不要改动编辑器。
+        </li>
+        <li>只处理文章和长文入口。没有文章入口的账号会跳过。平台可能自动保存草稿，应用不会点击发布。</li>
+        <li>
+          平台可能调整字体、行距、图片宽度或限制文章长度。请逐页核对。写入中断时请先检查已有内容，可用复制正文或导出的
+          HTML 补齐。重试请打开空白编辑页。
+        </li>
+        <li>
+          应用仅在本机运行。清除预览和记录不会注销浏览器登录，也不会删除平台草稿。关闭服务前请自行保存需要保留的草稿。
+        </li>
+      </ol>
+    </dialog>
+    <dialog id="progress">
+      <div class="head">
+        <h2 id="jobTitle">分发进度</h2>
+        <button data-close aria-label="收起"><i data-i="x"></i></button>
+      </div>
+      <div id="jobList" aria-live="polite"></div>
+      <div id="jobButtons"></div>
+    </dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>
