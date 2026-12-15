@@ -232,11 +232,9 @@ for (const t of targets.filter((x) => !x.skip))
     const result = await fill(f, t, article)
     assert.equal(result.state, 'review')
     const platform = { ...t, managed: {} }
-    assert.equal(
-      await applyTopics(f, platform, article, ['AI', 'AI Agent'], () => {}),
-      '文末文本标签 2 个。',
-    )
-    assert.equal(platform.managed.footer, '#AI #AI Agent')
+    await applyTopics(f, platform, article, ['AI', 'AI Agent'], () => {})
+    const expected = { wechat: '#AI #AIAgent', bilibili: '#AI #AIAgent', xiaohongshu: '#AI #AI Agent' }
+    assert.equal(platform.managed.footer || '', expected[t.id] || '')
     await assert.rejects(fill(f, t, article), /未覆盖/)
     assert.ok(!(await p.evaluate(() => window.submitted)))
     assert.equal(await p.locator('input').inputValue(), article.title)

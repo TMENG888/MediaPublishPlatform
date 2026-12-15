@@ -29,13 +29,16 @@ const history = load(historyFile, [])
 let saved = load(settingsFile, null)
 const optionsFor = (url) => (saved?.url === url ? saved.options : normalizeOptions())
 const keyFor = (url, id) => (saved?.url === url ? saved.keys[id] : '')
+function optionKeys(options) {
+  return Object.fromEntries(
+    platforms.filter((p) => !p.skip).map((p) => [p.id, optionKey(options, p.id)]),
+  )
+}
+if (saved?.options) saved.keys = optionKeys(saved.options)
 function saveOptions(url, input) {
   if (input === undefined) return
   const options = normalizeOptions(input)
-  const keys = Object.fromEntries(
-    platforms.filter((p) => !p.skip).map((p) => [p.id, optionKey(options, p.id)]),
-  )
-  const next = { url, options, keys }
+  const next = { url, options, keys: optionKeys(options) }
   fs.writeFileSync(settingsFile, JSON.stringify(next))
   saved = next
 }
@@ -175,8 +178,10 @@ async function processJob(ids, refresh) {
           )
             throw Error('文章内嵌页已变化，请核对。')
         }
-        const footer = prefs.tags.map((tag) => '#' + tag).join(' ')
-        if (id === 'csdn' && (!match?.complete || footer !== (platform.managed.footer || ''))) {
+        if (
+          id === 'csdn' &&
+          (!match?.complete || platform.managed.footer || platform.managed.pendingFooter)
+        ) {
           if (await fields.frame.locator('.modal__publish-article:visible').count())
             throw Error('已有文章设置，需修改正文时请保留草稿并关闭设置面板后重试。')
           if (fields.previewOnly) {

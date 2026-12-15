@@ -141,6 +141,10 @@ const settings = (() => {
   }
   function tags() {
     by('topicSummary').textContent = '已识别 ' + model.tags.length + ' 个话题'
+    const compact = rules.platformTags('wechat', model.tags)
+    const preview = by('compactTopics')
+    preview.hidden = compact.join('#') === model.tags.join('#')
+    preview.textContent = '公众号和 B 站将使用 ' + compact.map((tag) => '#' + tag).join(' ')
     by('tagChips').innerHTML = model.tags
       .map(
         (tag, i) =>

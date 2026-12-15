@@ -22,6 +22,12 @@
     }
     return [...result.values()]
   }
+  function platformTags(id, tags) {
+    if (id === 'juejin' || id === 'csdn') return []
+    if (id === 'wechat' || id === 'bilibili')
+      return topics(tags.map((tag) => tag.replace(/[\s\u200b-\u200f]+/gu, '')).join('#'))
+    return tags
+  }
   function clip(s, n) {
     let out = ''
     for (const { segment } of new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(s)) {
@@ -44,7 +50,7 @@
       cut: shorter && source.length > limit,
     }
   }
-  const api = { presets, topics, examples, chooseTitle }
+  const api = { presets, topics, platformTags, examples, chooseTitle }
   if (typeof module !== 'undefined') module.exports = api
   else root.draftRules = api
 })(globalThis)

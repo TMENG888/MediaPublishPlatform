@@ -160,7 +160,7 @@
           <div id="titleRows"></div>
         </section>
         <section id="topics" hidden>
-          <p>用 #、逗号或换行分隔。标签内可以有空格。优先匹配平台的同名话题，其余标签放在文末。</p>
+          <p>用 #、逗号或换行分隔。公众号和 B 站会去掉话题内的空格并合并重复项。</p>
           <div class="head">
             <label for="topicText">话题标签</label
             ><button id="examples" class="link small">填入 AI 示例</button>
@@ -176,13 +176,14 @@
             ><button id="clearTopics" class="link small">清空</button>
           </div>
           <div id="tagChips"></div>
+          <p id="compactTopics" hidden></p>
           <p>
-            知乎、B 站、抖音会尝试匹配原生话题。CSDN
-            和掘金会保留文末标签，按剩余名额添加同名原生标签。已有标签不会自动删除。CSDN 会保存为草稿。
+            知乎和抖音只选平台已有的同名话题，找不到或名额已满就跳过，不写入正文。
+            掘金和 CSDN 请手动选标签。小红书保留文末话题。已选的原生话题会保留。
           </p>
           <label for="category">掘金分类</label>
           <select class="optInput" id="category">
-            <option value="">根据标题和话题自动选择</option>
+            <option value="">根据标题和正文自动选择</option>
             <option>AI 编程</option>
             <option>后端</option>
             <option>前端</option>

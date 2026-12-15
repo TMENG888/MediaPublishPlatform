@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { once } = require('node:events')
-const { chooseTitle, topics, examples, presets } = require('../public/rules')
+const { chooseTitle, topics, platformTags, examples, presets } = require('../public/rules')
 const { normalizeOptions, optionKey } = require('../lib/options')
 const { applyTopics } = require('../lib/topics')
 const { applyCovers } = require('../lib/covers')
@@ -46,6 +46,22 @@ test('Preserve multiword topics, deduplicate and validate settings', () => {
     optionKey({ ...prefs, covers: { douyin: { image: 'B' } } }, 'douyin'),
   )
 })
+test('Only WeChat and Bilibili compact and deduplicate tags, only Juejin and CSDN ignore them', () => {
+  const tags = ['AI　Agent', 'aiagent', 'AI 技术']
+  for (const id of ['wechat', 'bilibili']) {
+    const compact = ['AIAgent', 'AI技术']
+    assert.deepEqual(platformTags(id, tags), compact)
+    assert.equal(
+      optionKey(normalizeOptions({ tags }), id),
+      optionKey(normalizeOptions({ tags: compact }), id),
+    )
+  }
+  for (const id of ['zhihu', 'douyin', 'xiaohongshu']) assert.deepEqual(platformTags(id, tags), tags)
+  for (const id of ['juejin', 'csdn']) {
+    assert.deepEqual(platformTags(id, tags), [])
+    assert.equal(optionKey(normalizeOptions({ tags }), id), optionKey(normalizeOptions(), id))
+  }
+})
 test('Editor updates only its own topic suffix and preserves user edits', async () => {
   const p = await browser.newPage()
   await p.setContent('<input value="题目"><div contenteditable="true"><p>正文</p></div>')
@@ -53,7 +69,11 @@ test('Editor updates only its own topic suffix and preserves user edits', async 
   const t = { id: 'wechat', managed: {} }
   const article = { title: '题目', parts: [{ text: '正文' }] }
   const run = (tags) => applyTopics(fields, t, article, tags, () => {})
+  t.managed.footer = '#AI Agent #智能体'
+  await fields.body.fill('正文\n#AI Agent #智能体')
   await run(['AI Agent', '智能体'])
+  assert.equal(t.managed.footer, '#AIAgent #智能体')
+  assert.match(await fields.body.innerText(), /#AIAgent #智能体/)
   await run(['AI Agent', '智能体'])
   assert.equal((await fields.body.innerText()).split('#').length, 3)
   await run(['开发'])
@@ -67,10 +87,10 @@ test('Editor updates only its own topic suffix and preserves user edits', async 
   await p.close()
 })
 
-test('Zhihu accepts exact native matches and puts only the remaining tags at the end', async () => {
+test('Zhihu skips unavailable matches and continues selecting exact native topics', async () => {
   const p = await browser.newPage()
   await p.setContent(
-    '<textarea>题目</textarea><main contenteditable="true"><p>正文</p></main><section><div><div><div><input aria-label="搜索话题"></div></div></div><aside></aside></section><div class="Popover-content"><button onclick="throw Error()">AI技术</button><button onclick="document.querySelector(\'aside\').textContent=this.innerText">AI</button></div>',
+    '<textarea>题目</textarea><main contenteditable="true"><p>正文</p></main><section><div><div><div><input aria-label="搜索话题"></div></div></div><aside></aside></section><div class="Popover-content"><button onclick="window.wrong=true">AI技术</button><button disabled>智能体</button><button onclick="document.querySelector(\'aside\').textContent=this.innerText">AI</button></div>',
   )
   const t = { id: 'zhihu', managed: {} }
   const fields = { title: p.locator('textarea'), body: p.locator('main'), frame: p.mainFrame(), p }
@@ -78,28 +98,140 @@ test('Zhihu accepts exact native matches and puts only the remaining tags at the
     fields,
     t,
     { title: '题目', parts: [{ text: '正文' }] },
-    ['AI', '智能体'],
+    ['智能体', 'AI'],
     () => {},
   )
-  assert.equal(note, '原生话题 1 个。文末文本标签 1 个。')
-  assert.equal(t.managed.footer, '#智能体')
+  assert.equal(note, '原生话题匹配 1 个，跳过 1 个。')
+  assert.equal(await fields.body.innerText(), '正文')
+  assert.equal(await p.innerText('aside'), 'AI')
+  assert.ok(!(await p.evaluate(() => window.wrong)))
   await p.close()
 })
 
-test('Markdown textarea keeps spaces within a tag on edits', async () => {
+test('Zhihu keeps searching after an empty dropdown until the picker fills up', async () => {
   const p = await browser.newPage()
-  await p.setContent('<input value="标题"><textarea>正文</textarea>')
-  const t = { id: 'juejin', markdown: true, managed: {} }
-  const fields = { p, title: p.locator('input'), body: p.locator('textarea'), frame: p.mainFrame() }
-  const run = (tags) =>
-    applyTopics(fields, t, { title: '标题', parts: [{ md: '正文' }] }, tags, () => {})
-  await run(['AIAgent'])
-  await run(['AI Agent'])
-  assert.equal((await fields.body.inputValue()).trimEnd().endsWith('#AI Agent'), true)
-  await run([])
-  assert.equal((await fields.body.inputValue()).trim(), '正文')
+  await p.setContent(`<section><div><div><div><input aria-label="搜索话题"></div></div></div><aside><span>已有</span></aside><div role="listbox"></div></section>
+  <script>
+    const input = document.querySelector('input'), list = document.querySelector('[role=listbox]')
+    window.searches = []
+    input.onkeydown = e => {if (e.key === 'Escape') input.hidden = true}
+    input.oninput = () => {
+      list.replaceChildren()
+      if (!input.value) return
+      searches.push(input.value)
+      if (input.value === '不存在') return
+      const choice = document.createElement('span')
+      choice.setAttribute('role','option')
+      choice.textContent = input.value
+      choice.onclick = () => {
+        document.querySelector('aside').append(choice)
+        if (document.querySelectorAll('aside span').length === 3) input.hidden = true
+      }
+      list.append(choice)
+    }
+  </script>`)
+  const note = await applyTopics(
+    { frame: p.mainFrame() },
+    { id: 'zhihu', managed: {} },
+    {},
+    ['已有', '不存在', 'AI Agent', 'C++', '超额'],
+    () => {},
+  )
+  assert.deepEqual(await p.evaluate(() => window.searches), ['不存在', 'AI Agent', 'C++'])
+  assert.equal(note, '原生话题匹配 3 个，跳过 2 个。')
   await p.close()
 })
+
+test('Bilibili keeps a linked compact column tag even if the standalone topic matches', async () => {
+  const p = await browser.newPage()
+  await p.setContent(
+    '<input value="标题"><main contenteditable="true"><p>正文</p><p><a data-type="topic" data-label="AIAgent" contenteditable="false"> #AIAgent# </a></p></main><span class="new-tip__text">#文案#</span><div class="form-item"><span class="topic-tag-text">AIAgent</span></div>',
+  )
+  const t = { id: 'bilibili', managed: { footer: '#AI Agent#' } }
+  const fields = { p, title: p.locator('input'), body: p.locator('main'), frame: p.mainFrame() }
+  const note = await applyTopics(
+    fields,
+    t,
+    { title: '标题', parts: [{ text: '正文' }] },
+    ['AI Agent', 'AIAgent'],
+    () => {},
+  )
+  assert.equal(t.managed.footer, '#AIAgent#')
+  assert.match(note, /专栏标签 1 个/)
+  assert.equal(await p.locator('a[data-type=topic]').count(), 1)
+  await p.close()
+})
+
+test('WeChat sends a paste on replacement so its editor can create topic links', async () => {
+  const p = await browser.newPage()
+  await p.setContent(`<input value="标题"><main contenteditable="true"><p>正文</p><p>#AI Agent</p></main>
+    <script>document.addEventListener('paste', e=>{
+      e.preventDefault()
+      const a = document.createElement('a')
+      a.className = 'wx_topic_link'
+      a.textContent = e.clipboardData.getData('text/plain')
+      document.execCommand('insertHTML',false,a.outerHTML)
+    })</script>`)
+  const t = { id: 'wechat', managed: { footer: '#AI Agent' } }
+  const fields = { p, title: p.locator('input'), body: p.locator('main'), frame: p.mainFrame() }
+  const note = await applyTopics(
+    fields,
+    t,
+    { title: '标题', parts: [{ text: '正文' }] },
+    ['AI Agent'],
+    () => {},
+  )
+  assert.equal(note, '公众号话题链接 1 个。')
+  assert.equal(await p.locator('a.wx_topic_link').innerText(), '#AIAgent')
+  await p.close()
+})
+
+test('A manually edited suffix is preserved even when only its spacing changed', async () => {
+  const p = await browser.newPage()
+  await p.setContent(
+    '<input value="标题"><main contenteditable="true"><p>正文</p><p>#AIAgent</p></main>',
+  )
+  const fields = { p, title: p.locator('input'), body: p.locator('main'), frame: p.mainFrame() }
+  const t = { id: 'douyin', managed: { footer: '#AI Agent' } }
+  await assert.rejects(
+    applyTopics(fields, t, { title: '标题', parts: [{ text: '正文' }] }, ['AI'], () => {}),
+    /正文有改动/,
+  )
+  assert.equal(await p.locator('main p').last().innerText(), '#AIAgent')
+  await p.close()
+})
+
+for (const id of ['zhihu', 'douyin', 'juejin', 'csdn'])
+  test(id + ' removes only the previous managed suffix once', async () => {
+    const p = await browser.newPage()
+    const markdown = id === 'juejin' || id === 'csdn'
+    await p.setContent(
+      '<input value="标题">' +
+        (markdown
+          ? '<textarea>正文 #原文\n\n#AI Agent</textarea>'
+          : '<main contenteditable="true"><p>正文 #原文</p><p>#AI Agent</p></main>'),
+    )
+    const t = { id, markdown, managed: { footer: '#AI Agent' } }
+    const fields = {
+      p,
+      title: p.locator('input'),
+      body: p.locator('textarea,main'),
+      frame: p.mainFrame(),
+    }
+    const run = () =>
+      applyTopics(
+        fields,
+        t,
+        { title: '标题', parts: [{ text: '正文 #原文', md: '正文 #原文' }] },
+        ['新标签'],
+        () => {},
+      )
+    await run()
+    await run()
+    assert.equal(t.managed.footer, '')
+    assert.equal((await fields.body.evaluate((el) => el.value ?? el.innerText)).trim(), '正文 #原文')
+    await p.close()
+  })
 test('Each article cover adapter sends a JPEG only to its dedicated field', async () => {
   const p = await browser.newPage()
   const image = await p.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg'))
@@ -274,6 +406,7 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
   await p.click('#setTopics')
   await p.click('#examples')
   assert.equal(await p.locator('#tagChips button').count(), 8)
+  assert.match(await p.innerText('#compactTopics'), /#AIAgent/)
   await p.click('[data-tab=covers]')
   const choose = async (selector, color) => {
     const img = await p.evaluate((color) => {
@@ -381,7 +514,7 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
   await waitDone()
   assert.match(await p.innerText('#jobList'), /待审核/)
   assert.equal(await editor.inputValue('textarea'), '修改后短标题')
-  assert.equal((await editor.innerText('.ProseMirror')).split('#').length, 9)
+  assert.doesNotMatch(await editor.innerText('.ProseMirror'), /#/)
   assert.equal(await editor.evaluate(() => uploads.length), 2)
   assert.equal(ctx.pages().length, 1)
   assert.ok(!(await editor.evaluate(() => window.sent)))

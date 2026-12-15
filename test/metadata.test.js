@@ -51,7 +51,7 @@ const csForm =
   '<div class="publish-article-modal__footer"><button onclick="storeDraft()">保存为草稿</button><button onclick="window.posted=true">定时发布</button><button onclick="window.posted=true">发布文章</button></div></section>' +
   '<script>window.saved=0;choose.onclick=()=>{const el=document.createElement("span");el.className="el-tag";el.innerText="ai";document.querySelector(".mark_selection_title_el_tag").append(el)};function accept(){crop.hidden=true;document.querySelector(".preview").src="/cover.jpg";document.querySelector(".preview-box").classList.add("hasImg")}function storeDraft(){window.saved++;fetch("/mdeditor/saveArticle",{method:"POST"})}</script>'
 
-test('CSDN preview is reused. Settings pick exact tags and cover and save only to the draft with unchanged timestamp', async () => {
+test('CSDN preview is reused. Settings preserve tags and pick cover and save only to the draft with unchanged timestamp', async () => {
   const { p, t, fields } = await make('csdn', csForm)
   assert.equal(fields.previewOnly, true)
   assert.equal((await pickPage(t, doc, p, [p], true)).complete, true)
@@ -61,7 +61,8 @@ test('CSDN preview is reused. Settings pick exact tags and cover and save only t
     const result = await finishMetadata(fields, t, doc, prefs, noop, noop)
     assert.deepEqual(result.issues, [])
     assert.match(result.notes.join(''), /已保存到草稿箱/)
-    assert.deepEqual(await p.locator('.el-tag').allInnerTexts(), ['设计模式', 'ai'])
+    assert.deepEqual(await p.locator('.el-tag').allInnerTexts(), ['设计模式'])
+    assert.equal(await p.locator('#picker').isVisible(), false)
     assert.equal(await p.evaluate(() => window.saved), i + 1)
     assert.ok(!(await p.evaluate(() => window.posted)))
   }
@@ -80,7 +81,7 @@ test('CSDN never treats an unscoped publish control as the toolbar, or saves a d
   assert.ok(!(await p.evaluate(() => window.posted)))
   await p.close()
 })
-test('Juejin fills category, summary and a matching tag, leaves confirmation alone', async () => {
+test('Juejin fills category and summary without selecting tags, leaves confirmation alone', async () => {
   const html =
     '<input class="title-input" value="AI 设计模式"><div class="bytemd-editor"><textarea>正文</textarea></div>' +
     '<header class="editor-header"><div class="status-text">保存成功</div><div class="publish-popup"><button class="xitu-btn" onclick="settings.hidden=false">发布</button><div hidden class="panel" id="settings"><div class="title">发布文章</div>' +
@@ -94,7 +95,8 @@ test('Juejin fills category, summary and a matching tag, leaves confirmation alo
   assert.deepEqual(result.issues, [])
   assert.equal(await p.locator('.category-list .active').innerText(), '人工智能')
   assert.equal(await p.locator('.panel textarea').inputValue(), '自定义摘要')
-  assert.deepEqual(await p.locator('.byte-select__tag').allInnerTexts(), ['人工智能'])
+  assert.deepEqual(await p.locator('.byte-select__tag').allInnerTexts(), [])
+  assert.equal(await p.locator('#dropdown').isVisible(), false)
   assert.ok(!(await p.evaluate(() => window.posted)))
   await p.close()
 })
@@ -104,8 +106,8 @@ test('Category and summary options affect Juejin only and respect length limits'
   assert.equal(optionKey(a, 'csdn'), optionKey(b, 'csdn'))
   assert.notEqual(optionKey(a, 'juejin'), optionKey(b, 'juejin'))
   assert.throws(() => normalizeOptions({ summary: '字'.repeat(101) }))
-  assert.equal(categoryFor(doc, []), '人工智能')
-  assert.equal(categoryFor({ title: '日记' }, []), '')
+  assert.equal(categoryFor(doc), '人工智能')
+  assert.equal(categoryFor({ title: '日记', parts: [] }), '')
   assert.equal(
     excerpt({ parts: [{ text: '这是一个完整的句子，需要在这里保留句号。' + '文'.repeat(120) }] }),
     '这是一个完整的句子，需要在这里保留句号。',
