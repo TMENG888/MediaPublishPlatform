@@ -7,7 +7,7 @@
     csdn: [1200, 800, 100],
     xiaohongshu: [1080, 1440, 0],
     douyin: [1080, 1440, 30],
-    douyinFeed: [1080, 1620, 0],
+    douyinFeed: [1080, 1440, 0],
   }
   const examples = '#AI #人工智能 #AI Agent #智能体 #大模型 #Agent开发 #Agent架构 #AI技术'
   function topics(raw = '') {

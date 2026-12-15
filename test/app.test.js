@@ -234,7 +234,7 @@ for (const t of targets.filter((x) => !x.skip))
     const platform = { ...t, managed: {} }
     assert.equal(
       await applyTopics(f, platform, article, ['AI', 'AI Agent'], () => {}),
-      '文末标签 2 个。',
+      '文末文本标签 2 个。',
     )
     assert.equal(platform.managed.footer, '#AI #AI Agent')
     await assert.rejects(fill(f, t, article), /未覆盖/)

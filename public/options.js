@@ -31,6 +31,7 @@ const settings = (() => {
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;')
   const sizes = [
+    [900, 1500],
     [1175, 500],
     [1200, 675],
     [1200, 800],
@@ -151,7 +152,39 @@ const settings = (() => {
       .join('')
     paintIcons()
   }
+  const sets = [
+    ['横图 · 2.35∶1', '公众号等五个平台', ['wechat', 'zhihu', 'bilibili', 'juejin', 'csdn']],
+    ['标题竖图 · 3∶4', '抖音主页', ['douyin']],
+    ['画面竖图 · 3∶4', '抖音推荐流、小红书', ['douyinFeed', 'xiaohongshu']],
+  ]
+  function quickCovers() {
+    by('quickCovers').replaceChildren()
+    for (const [name, desc, ids] of sets) {
+      const button = document.createElement('button'),
+        item = model.covers[ids[0]]
+      button.innerHTML =
+        '<span>' +
+        (item ? '<img alt="">' : icon('image-up')) +
+        '</span><strong>' +
+        name +
+        '</strong><small>' +
+        desc +
+        '</small>'
+      if (item) button.querySelector('img').src = item.image
+      button.onclick = () => pick(ids.join(','))
+      by('quickCovers').append(button)
+    }
+    by('swapVertical').disabled = !model.covers.douyin || !model.covers.douyinFeed
+  }
+  function setGroup(ids, bitmap) {
+    for (const id of ids) {
+      const [width, height] = rules.presets[id]
+      sources[id] = { width, height, bitmap, x: 50, y: 50 }
+      render(id)
+    }
+  }
   function coverRows() {
+    quickCovers()
     const dims = (id) =>
       model.covers[id]
         ? [model.covers[id].width, model.covers[id].height]
@@ -342,6 +375,64 @@ const settings = (() => {
         )
     }
     by('mainCover').onclick = () => pick('*')
+    by('pickThree').onclick = () => {
+      by('threeImages').value = ''
+      by('threeImages').click()
+    }
+    by('threeImages').onchange = async (e) => {
+      const files = Array.from(e.target.files),
+        doc = active
+      if (!files.length) return
+      if (
+        files.length !== 3 ||
+        files.some(
+          (f) =>
+            f.size > 30 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp'].includes(f.type),
+        )
+      )
+        return toast('请选择一张横图、两张竖图，每张不超过 30 MB。')
+      pending = true
+      update()
+      try {
+        const imgs = []
+        for (const file of files) {
+          const img = await createImageBitmap(file)
+          if (img.width * img.height > 60000000) throw Error()
+          imgs.push(img)
+        }
+        if (doc !== active) return
+        const wide = imgs.filter((img) => img.width > img.height),
+          portrait = imgs.filter((img) => img.width < img.height)
+        if (wide.length !== 1 || portrait.length !== 2)
+          return toast('需要一张横图、两张竖图。现有封面已保留。')
+        ;[...wide, ...portrait].forEach((img, i) => setGroup(sets[i][2], img))
+        changed()
+        coverRows()
+        toast('已分配到 8 个位置，请核对两张竖图的顺序。')
+      } catch {
+        toast('图片过大或无法读取。')
+      } finally {
+        pending = false
+        update()
+      }
+    }
+    by('swapVertical').onclick = async () => {
+      const doc = active
+      const bitmap = async (id) => {
+        if (sources[id]) return sources[id].bitmap
+        const img = new Image()
+        img.src = model.covers[id].image
+        await img.decode()
+        return img
+      }
+      const [first, second] = await Promise.all([bitmap('douyin'), bitmap('douyinFeed')])
+      if (doc !== active) return
+      const share = model.covers.xiaohongshu?.image === model.covers.douyinFeed.image
+      setGroup(['douyin'], second)
+      setGroup(share ? ['douyinFeed', 'xiaohongshu'] : ['douyinFeed'], first)
+      changed()
+      coverRows()
+    }
     by('removeAllCovers').onclick = () => {
       sources = {}
       model.covers = {}
@@ -399,6 +490,7 @@ const settings = (() => {
         [src.width, src.height] = e.target.value.split('x').map(Number)
       render(id)
       row.querySelector('img').src = model.covers[id].image
+      quickCovers()
       changed()
       if (e.target.tagName === 'SELECT') coverRows()
     }

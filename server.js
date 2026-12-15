@@ -96,6 +96,11 @@ function record() {
   history.splice(30)
   fs.writeFileSync(historyFile, JSON.stringify(history))
 }
+async function editorWarning(id, p) {
+  if (id !== 'juejin' || !alive(p)) return ''
+  const text = await p.locator('.editor-header .status-text:visible').allInnerTexts()
+  return text.some((s) => /错误|失败/.test(s)) ? '掘金状态栏提示保存异常，请保留编辑页并核对草稿。' : ''
+}
 async function processJob(ids, refresh) {
   const task = job
   busy = true
@@ -185,6 +190,8 @@ async function processJob(ids, refresh) {
         target.detail = '正在处理封面…'
         const cover = await applyCovers(fields, platform, prefs.covers, check)
         check()
+        const warning = await editorWarning(id, fields.p)
+        if (warning) cover.issues.unshift(warning)
         target.optionKey = keyFor(task.url, id)
         target.state = cover.issues.length ? 'manual' : result.state
         target.detail = [...cover.issues, ...cover.notes, topicNote, result.detail].join('')
@@ -350,6 +357,18 @@ function start(tabs = new Map(), sourceTab) {
   const attached = [...tabs.values()].find(alive)
   if (attached) useContext(attached.context())
   for (const [id, page] of tabs) if (alive(page)) pages.set(id, page)
+  const previous = job
+  const target = previous?.targets.find((t) => t.id === 'juejin')
+  if (target?.state === 'review' && pages.has(target.id)) {
+    editorWarning(target.id, pages.get(target.id))
+      .then((note) => {
+        if (!note || busy || previous !== job || target.state !== 'review') return
+        target.state = 'manual'
+        target.detail = note + target.detail
+        record()
+      })
+      .catch(() => {})
+  }
   return server.listen(port, '127.0.0.1', () => {
     host = '127.0.0.1:' + server.address().port
     console.log('DraftFlow  http://' + host)

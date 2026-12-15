@@ -81,7 +81,7 @@ test('Zhihu accepts exact native matches and puts only the remaining tags at the
     ['AI', '智能体'],
     () => {},
   )
-  assert.equal(note, '原生话题 1 个。文末标签 1 个。')
+  assert.equal(note, '原生话题 1 个。文末文本标签 1 个。')
   assert.equal(t.managed.footer, '#智能体')
   await p.close()
 })
@@ -141,6 +141,81 @@ test('Each article cover adapter sends a JPEG only to its dedicated field', asyn
     assert.equal(await p.evaluate(() => window.lastCover), id + '-300x150.jpg')
     assert.equal(await p.locator('#body-upload').evaluate((el) => el.files.length), 0)
   }
+  await p.close()
+})
+test('Recognize real cover menus, bound crop steps and hidden previews, never generic confirmation', async () => {
+  const p = await browser.newPage()
+  p.setDefaultTimeout(3000)
+  const image = await p.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg'))
+  const fixtures = {
+    wechat:
+      '<div id="js_cover_area"><button class="js_imagedialog" onclick="picker.hidden=false">从图片库选择</button><div style="height:50px" class="js_cover_preview_new" id="preview"></div></div><section id="picker" class="weui-desktop-dialog" hidden>选择图片<div class="weui-desktop-upload_global-media"><input type="file"></div><div class="weui-desktop-img-picker__item selected"><span class="weui-desktop-img-picker__img-title"></span></div><button onclick="picker.hidden=true;crop.hidden=false">下一步</button></section><div hidden id="crop" class="weui-desktop-dialog"><span>编辑封面</span><span>2.35:1</span><button onclick="done()">确认</button></div>',
+    bilibili:
+      '<div class="form-item"><span>自定义封面</span><div class="form-item-control"><div id="preview" class="selected-cover" style="height:50px"></div><button onclick="menu.hidden=false">添加封面</button></div></div><div hidden class="select-method" id="menu"><span>本地上传</span><input type=file hidden></div><div class="vui_dialog--content" id="crop" hidden><span>选择封面的截取位置</span><button onclick="done()">确定</button></div>',
+    xiaohongshu:
+      '<div class="reader-tabs"><button class="custom-cover-button" onclick="file.click()">自定义封面</button><input type=file hidden id="file"></div><input type=file aria-label="选择封面配图" id="ignored"><div class="preview-card"><button id="preview" class="preview-delete-cover" hidden>删除封面</button></div><div class="d-modal" hidden id="crop"><h6>封面裁剪</h6><button onclick="done()">确定</button></div>',
+    juejin: '<div class="coverselector_container" hidden><input type="file"></div>',
+    zhihu:
+      '<div><div id="preview"></div><label class="UploadPicture-wrapper"><input type=file class="UploadPicture-input"></label></div>',
+  }
+  for (const [id, html] of Object.entries(fixtures)) {
+    await p.setContent(
+      '<button onclick="window.sent=true">确认</button><button onclick="window.sent=true">确定并发布</button>' +
+        html,
+    )
+    await p.evaluate(() => {
+      const input = document.querySelector('input')
+      window.count = 0
+      window.done = () => {
+        const crop = document.querySelector('#crop')
+        if (crop) crop.hidden = true
+        const el = document.querySelector('#preview')
+        const url = URL.createObjectURL(input.files[0])
+        if (!crop) {
+          const img = new Image()
+          img.src = url
+          img.alt = '封面图'
+          ;(el || input.parentElement).append(img)
+        } else {
+          el.hidden = false
+          el.style.backgroundImage = 'url(' + url + ')'
+        }
+      }
+      input.onchange = () => {
+        window.count++
+        const name = document.querySelector('.weui-desktop-img-picker__img-title')
+        if (name) name.textContent = input.files[0].name
+        else if (document.querySelector('#crop')) document.querySelector('#crop').hidden = false
+        else window.done()
+      }
+    })
+    const platform = { id, managed: {} }
+    for (let i = 0; i < 2; i++) {
+      const result = await applyCovers(
+        { frame: p.mainFrame(), p },
+        platform,
+        { [id]: { image, width: 300, height: 150 } },
+        () => {},
+      )
+      assert.deepEqual(result.issues, [], id)
+    }
+    assert.equal(await p.evaluate(() => window.count), 1, id)
+    assert.ok(!(await p.evaluate(() => window.sent)))
+  }
+  await p.close()
+})
+test('Bilibili topic padding does not break draft verification', async () => {
+  const p = await browser.newPage()
+  const { state, knownFooter } = require('../lib/editor')
+  await p.setContent(
+    '<div><p>正文</p><p><a data-type="topic" data-label="AI"> #AI# </a> #AI Agent#</p></div>',
+  )
+  const got = await state(p.locator('div'), false)
+  assert.equal(got.ordered, '正文#AI# #AI Agent#')
+  assert.equal(
+    knownFooter({ id: 'bilibili', managed: { footer: '#AI #AI Agent' } }, got, '正文', []),
+    '#AI# #AI Agent#',
+  )
   await p.close()
 })
 function area(id, title, button) {
@@ -216,10 +291,11 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
     })
     await p.waitForSelector('#doneOptions:enabled')
   }
-  await choose('[data-ids="xiaohongshu,douyin"]', 'red')
+  await choose('[data-ids="xiaohongshu,douyin,douyinFeed"]', 'red')
   await p.waitForSelector('[data-id=douyin] img')
   await p.click('[data-id=douyin] [data-do=remove]')
   await p.locator('[data-id=xiaohongshu]').getByText('复用到同组空位').click()
+  await p.click('[data-id=douyinFeed] [data-do=remove]')
   await p.waitForSelector('[data-id=douyin] img')
   await choose('#mainCover', 'blue')
   await p.waitForSelector('[data-id=wechat] img')
@@ -229,6 +305,37 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
   const get = (id) => p.locator('[data-id=' + id + '] img').getAttribute('src')
   assert.equal(await get('douyin'), await get('xiaohongshu'))
   assert.notEqual(await get('douyin'), await get('douyinFeed'))
+  const batch = await p.evaluate(() =>
+    ['red', 'blue', 'green'].map((color, i) => {
+      const c = document.createElement('canvas')
+      if (i !== 1) {
+        c.width = 90
+        c.height = 120
+      }
+      const ctx = c.getContext('2d')
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, c.width, c.height)
+      return c.toDataURL().split(',')[1]
+    }),
+  )
+  await p.setInputFiles(
+    '#threeImages',
+    batch.map((buf, i) => ({
+      name: i + '.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(buf, 'base64'),
+    })),
+  )
+  await p.waitForSelector('#doneOptions:enabled')
+  const home = await get('douyin'),
+    feed = await get('douyinFeed')
+  assert.notEqual(home, feed)
+  assert.equal(feed, await get('xiaohongshu'))
+  assert.equal(await get('zhihu'), await get('bilibili'))
+  await p.click('#swapVertical')
+  assert.equal(home, await get('douyinFeed'))
+  assert.equal(feed, await get('douyin'))
+  assert.equal(home, await get('xiaohongshu'))
   await p.click('#doneOptions')
   await p.click('#all')
   await p.locator('.tile input[value=douyin]').check()
@@ -246,7 +353,7 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
   assert.match(await p.innerText('#jobList'), /待审核/)
   assert.deepEqual(await editor.evaluate(() => uploads), [
     'douyin-1080x1440.jpg',
-    'douyinFeed-1080x1620.jpg',
+    'douyinFeed-1080x1440.jpg',
   ])
   const saved = await (await p.request.get(base + '/api/settings/test123')).json()
   assert.equal(saved.covers.wechat.width, 1175)

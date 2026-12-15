@@ -182,8 +182,15 @@
           </p>
         </section>
         <section id="covers" hidden>
+          <div class="head">
+            <button id="pickThree" class="secondary"><i data-i="images"></i>一次选择三张图</button>
+            <button class="link small" id="swapVertical">交换两张竖图</button>
+          </div>
+          <input type="file" id="threeImages" accept="image/jpeg,image/png,image/webp" multiple hidden />
+          <div id="quickCovers"></div>
           <p>
-            相同比例可共用一张图。通用图只填空位，抖音推荐流头图单独上传。各尺寸为裁剪预设，以平台预览为准。
+            横图按各平台尺寸裁剪。两张竖图按文件顺序分配，可交换或分别换图。小红书会将竖图再裁为
+            9∶15，重要内容请放在中间。
           </p>
           <div class="head">
             <button id="mainCover" class="secondary"><i data-i="image-up"></i>通用图填充空位</button
@@ -192,8 +199,7 @@
           <input id="chooseImage" type="file" accept="image/jpeg,image/png,image/webp" hidden />
           <div id="coverRows"></div>
           <p>
-            支持 JPG、PNG 和
-            WebP。若平台只在发布设置中提供封面，或需要确认裁剪，请下载对应尺寸后手动补齐。
+            支持 JPG、PNG 和 WebP。通用图只填空位，跳过抖音推荐流。未能自动设置时可下载裁剪图手动补齐。
           </p>
         </section>
       </div>
