@@ -5,7 +5,6 @@
     bilibili: [1200, 675, 50],
     juejin: [960, 640, 80],
     csdn: [1200, 675, 100],
-    xiaohongshu: [1080, 1440, 0],
     douyin: [1080, 1440, 30],
     douyinFeed: [1080, 1440, 0],
   }
@@ -23,7 +22,7 @@
     return [...result.values()]
   }
   function platformTags(id, tags) {
-    if (id === 'juejin' || id === 'csdn') return []
+    if (id === 'juejin' || id === 'csdn' || id === 'xiaohongshu') return []
     if (id === 'wechat' || id === 'bilibili')
       return topics(tags.map((tag) => tag.replace(/[\s\u200b-\u200f]+/gu, '')).join('#'))
     return tags

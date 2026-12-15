@@ -3,7 +3,9 @@ const settings = (() => {
     rules = window.draftRules
   const platforms = () => data?.platforms?.filter((p) => !p.skip) || []
   const slots = () => [
-    ...platforms().map((p) => (p.id === 'douyin' ? { id: p.id, name: '抖音 · 主页作品封面' } : p)),
+    ...platforms()
+      .filter((p) => Object.hasOwn(rules.presets, p.id))
+      .map((p) => (p.id === 'douyin' ? { id: p.id, name: '抖音 · 主页作品封面' } : p)),
     { id: 'douyinFeed', name: '抖音 · 推荐流文章头图' },
   ]
   const formatRatio = (w, h) => {
@@ -163,7 +165,7 @@ const settings = (() => {
   const sets = [
     ['横图 · 2.35∶1', '公众号等五个平台', ['wechat', 'zhihu', 'bilibili', 'juejin', 'csdn']],
     ['标题竖图 · 3∶4', '抖音主页', ['douyin']],
-    ['画面竖图 · 3∶4', '抖音推荐流、小红书', ['douyinFeed', 'xiaohongshu']],
+    ['画面竖图 · 3∶4', '抖音推荐流', ['douyinFeed']],
   ]
   function quickCovers() {
     by('quickCovers').replaceChildren()
@@ -424,7 +426,7 @@ const settings = (() => {
         ;[...wide, ...portrait].forEach((img, i) => setGroup(sets[i][2], img))
         changed()
         coverRows()
-        toast('已分配到 8 个位置，请核对两张竖图的顺序。')
+        toast('已分配到 ' + slots().length + ' 个位置，请核对两张竖图的顺序。')
       } catch {
         toast('图片过大或无法读取。')
       } finally {
@@ -443,9 +445,8 @@ const settings = (() => {
       }
       const [first, second] = await Promise.all([bitmap('douyin'), bitmap('douyinFeed')])
       if (doc !== active) return
-      const share = model.covers.xiaohongshu?.image === model.covers.douyinFeed.image
       setGroup(['douyin'], second)
-      setGroup(share ? ['douyinFeed', 'xiaohongshu'] : ['douyinFeed'], first)
+      setGroup(['douyinFeed'], first)
       changed()
       coverRows()
     }

@@ -46,7 +46,7 @@ test('Preserve multiword topics, deduplicate and validate settings', () => {
     optionKey({ ...prefs, covers: { douyin: { image: 'B' } } }, 'douyin'),
   )
 })
-test('Only WeChat and Bilibili compact and deduplicate tags, only Juejin and CSDN ignore them', () => {
+test('Only WeChat and Bilibili compact and deduplicate tags, Juejin, CSDN and Xiaohongshu ignore them', () => {
   const tags = ['AI　Agent', 'aiagent', 'AI 技术']
   for (const id of ['wechat', 'bilibili']) {
     const compact = ['AIAgent', 'AI技术']
@@ -56,8 +56,8 @@ test('Only WeChat and Bilibili compact and deduplicate tags, only Juejin and CSD
       optionKey(normalizeOptions({ tags: compact }), id),
     )
   }
-  for (const id of ['zhihu', 'douyin', 'xiaohongshu']) assert.deepEqual(platformTags(id, tags), tags)
-  for (const id of ['juejin', 'csdn']) {
+  for (const id of ['zhihu', 'douyin']) assert.deepEqual(platformTags(id, tags), tags)
+  for (const id of ['juejin', 'csdn', 'xiaohongshu']) {
     assert.deepEqual(platformTags(id, tags), [])
     assert.equal(optionKey(normalizeOptions({ tags }), id), optionKey(normalizeOptions(), id))
   }
@@ -201,7 +201,7 @@ test('A manually edited suffix is preserved even when only its spacing changed',
   await p.close()
 })
 
-for (const id of ['zhihu', 'douyin', 'juejin', 'csdn'])
+for (const id of ['zhihu', 'douyin', 'juejin', 'csdn', 'xiaohongshu'])
   test(id + ' removes only the previous managed suffix once', async () => {
     const p = await browser.newPage()
     const markdown = id === 'juejin' || id === 'csdn'
@@ -232,6 +232,17 @@ for (const id of ['zhihu', 'douyin', 'juejin', 'csdn'])
     assert.equal((await fields.body.evaluate((el) => el.value ?? el.innerText)).trim(), '正文 #原文')
     await p.close()
   })
+test('Xiaohongshu ignores legacy custom covers even on retry and keeps the title option', async () => {
+  const id = 'xiaohongshu'
+  const old = { subtitle: '短标题', tags: ['AI'], covers: { xiaohongshu: { image: 'old' } } }
+  const clean = normalizeOptions(old)
+  assert.deepEqual(clean.covers, {})
+  assert.equal(optionKey(old, id), optionKey(normalizeOptions({ subtitle: old.subtitle }), id))
+  assert.notEqual(optionKey(old, id), optionKey(normalizeOptions(), id))
+  const t = { id, managed: { pending: { xiaohongshu: { key: 'old' } } } }
+  const result = await applyCovers({}, t, old.covers, () => assert.fail('unexpected cover action'))
+  assert.deepEqual(result, { notes: [], issues: [] })
+})
 test('Each article cover adapter sends a JPEG only to its dedicated field', async () => {
   const p = await browser.newPage()
   const image = await p.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg'))
@@ -244,7 +255,6 @@ test('Each article cover adapter sends a JPEG only to its dedicated field', asyn
       '<div class="form-item"><span>自定义封面</span><div class="form-item-control"><div class="cover"><input type=file></div></div></div>',
     juejin: '<div class="coverselector_container"><input type=file></div>',
     csdn: '<div class="cover-upload"><input type=file></div>',
-    xiaohongshu: '<div class="cover-preview"><input type=file aria-label="选择封面配图"></div>',
   }
   for (const [id, markup] of Object.entries(fixtures)) {
     await p.setContent('<input id="body-upload" type="file">' + markup)
@@ -284,8 +294,6 @@ test('Recognize real cover menus, bound crop steps and hidden previews, never ge
       '<div id="js_cover_area"><button class="js_imagedialog" onclick="picker.hidden=false">从图片库选择</button><div style="height:50px" class="js_cover_preview_new" id="preview"></div></div><section id="picker" class="weui-desktop-dialog" hidden>选择图片<div class="weui-desktop-upload_global-media"><input type="file"></div><div class="weui-desktop-img-picker__item selected"><span class="weui-desktop-img-picker__img-title"></span></div><button onclick="picker.hidden=true;crop.hidden=false">下一步</button></section><div hidden id="crop" class="weui-desktop-dialog"><span>编辑封面</span><span>2.35:1</span><button onclick="done()">确认</button></div>',
     bilibili:
       '<div class="form-item"><span>自定义封面</span><div class="form-item-control"><div id="preview" class="selected-cover" style="height:50px"></div><button onclick="menu.hidden=false">添加封面</button></div></div><div hidden class="select-method" id="menu"><span>本地上传</span><input type=file hidden></div><div class="vui_dialog--content" id="crop" hidden><span>选择封面的截取位置</span><button onclick="done()">确定</button></div>',
-    xiaohongshu:
-      '<div class="reader-tabs"><button class="custom-cover-button" onclick="file.click()">自定义封面</button><input type=file hidden id="file"></div><input type=file aria-label="选择封面配图" id="ignored"><div class="preview-card"><button id="preview" class="preview-delete-cover" hidden>删除封面</button></div><div class="d-modal" hidden id="crop"><h6>封面裁剪</h6><button onclick="done()">确定</button></div>',
     juejin: '<div class="coverselector_container" hidden><input type="file"></div>',
     zhihu:
       '<div><div id="preview"></div><label class="UploadPicture-wrapper"><input type=file class="UploadPicture-input"></label></div>',
@@ -424,10 +432,15 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
     })
     await p.waitForSelector('#doneOptions:enabled')
   }
-  await choose('[data-ids="xiaohongshu,douyin,douyinFeed"]', 'red')
+  assert.equal(await p.locator('#coverRows [data-id=xiaohongshu]').count(), 0)
+  await choose('[data-ids="douyin,douyinFeed"]', 'red')
   await p.waitForSelector('[data-id=douyin] img')
   await p.click('[data-id=douyin] [data-do=remove]')
-  await p.locator('[data-id=xiaohongshu]').getByText('复用到同组空位').click()
+  await p.locator('[data-id=douyinFeed]').getByText('复用到同组空位').click()
+  assert.equal(
+    await p.locator('[data-id=douyin] img').getAttribute('src'),
+    await p.locator('[data-id=douyinFeed] img').getAttribute('src'),
+  )
   await p.click('[data-id=douyinFeed] [data-do=remove]')
   await p.waitForSelector('[data-id=douyin] img')
   await choose('#mainCover', 'blue')
@@ -436,7 +449,6 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
   await choose('[data-id=douyinFeed] [data-do=choose]', 'green')
   await p.waitForSelector('[data-id=douyinFeed] img')
   const get = (id) => p.locator('[data-id=' + id + '] img').getAttribute('src')
-  assert.equal(await get('douyin'), await get('xiaohongshu'))
   assert.notEqual(await get('douyin'), await get('douyinFeed'))
   const batch = await p.evaluate(() =>
     ['red', 'blue', 'green'].map((color, i) => {
@@ -463,12 +475,10 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
   const home = await get('douyin'),
     feed = await get('douyinFeed')
   assert.notEqual(home, feed)
-  assert.equal(feed, await get('xiaohongshu'))
   assert.equal(await get('zhihu'), await get('bilibili'))
   await p.click('#swapVertical')
   assert.equal(home, await get('douyinFeed'))
   assert.equal(feed, await get('douyin'))
-  assert.equal(home, await get('xiaohongshu'))
   await p.click('#doneOptions')
   await p.click('#all')
   await p.locator('.tile input[value=douyin]').check()
@@ -489,6 +499,7 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
     'douyinFeed-1080x1440.jpg',
   ])
   const saved = await (await p.request.get(base + '/api/settings/test123')).json()
+  assert.equal(saved.covers.xiaohongshu, undefined)
   assert.equal(saved.covers.wechat.width, 1175)
   assert.equal(saved.covers.wechat.height, 500)
   for (const [slot, file] of [
@@ -506,7 +517,7 @@ test('Local workbench groups crops, keeps two Douyin uploads separate and resume
     assert.equal(uploaded === saved.covers[slot].image, true)
   }
   await p.reload()
-  await p.waitForFunction(() => document.querySelector('#coverCount').textContent === '8 个')
+  await p.waitForFunction(() => document.querySelector('#coverCount').textContent === '7 个')
   await p.click('#all')
   await p.locator('.tile input[value=douyin]').check()
   await p.fill('#subtitle', '修改后短标题')

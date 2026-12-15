@@ -34,7 +34,10 @@ function optionKeys(options) {
     platforms.filter((p) => !p.skip).map((p) => [p.id, optionKey(options, p.id)]),
   )
 }
-if (saved?.options) saved.keys = optionKeys(saved.options)
+if (saved?.options) {
+  delete saved.options.covers?.xiaohongshu
+  saved.keys = optionKeys(saved.options)
+}
 function saveOptions(url, input) {
   if (input === undefined) return
   const options = normalizeOptions(input)
@@ -203,10 +206,10 @@ async function processJob(ids, refresh) {
           !!match?.resume && p === fields.p,
         )
         check()
-        target.detail = '正在核对话题标签…'
+        target.detail = id === 'xiaohongshu' ? '正在核对长文正文…' : '正在核对话题标签…'
         const topicNote = await applyTopics(fields, platform, current.article, prefs.tags, check)
         check()
-        target.detail = '正在处理封面…'
+        if (id !== 'xiaohongshu') target.detail = '正在处理封面…'
         const cover = await finishMetadata(
           fields,
           platform,

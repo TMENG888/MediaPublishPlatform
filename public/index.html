@@ -179,7 +179,7 @@
           <p id="compactTopics" hidden></p>
           <p>
             知乎和抖音只选平台已有的同名话题，找不到或名额已满就跳过，不写入正文。
-            掘金和 CSDN 请手动选标签。小红书保留文末话题。已选的原生话题会保留。
+            掘金和 CSDN 请手动选标签。小红书只填标题和正文，不添加话题。已选的原生话题会保留。
           </p>
           <label for="category">掘金分类</label>
           <select class="optInput" id="category">
@@ -210,8 +210,7 @@
           <input type="file" id="threeImages" accept="image/jpeg,image/png,image/webp" multiple hidden />
           <div id="quickCovers"></div>
           <p>
-            横图按各平台尺寸裁剪。两张竖图按文件顺序分配，可交换或分别换图。小红书会将竖图再裁为
-            9∶15，重要内容请放在中间。
+            横图按各平台尺寸裁剪。两张竖图分别用于抖音主页和推荐流，可交换或分别换图。小红书不上传封面。
           </p>
           <div class="head">
             <button id="mainCover" class="secondary"><i data-i="image-up"></i>通用图填充空位</button
