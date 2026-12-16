@@ -3,8 +3,8 @@ const assert = require('node:assert/strict')
 const { chromium } = require('playwright-core')
 const { normalize } = require('../lib/source-url')
 const { build } = require('../lib/render')
-const { read } = require('../lib/import')
-const { enter, fill, trusted, isArticle } = require('../lib/editor')
+const { read, scan } = require('../lib/import')
+const { enter, fill, trusted, isArticle, paste } = require('../lib/editor')
 const targets = require('../lib/platforms')
 const { pickPage, repeatJob } = require('../lib/reuse')
 const { verifyImages } = require('../lib/editor')
@@ -197,6 +197,50 @@ test('Feishu DOM title, order, bold, code and image', async () => {
   assert.equal(a.parts[2].text, 'a = 1\nb = 2')
   await p.close()
 })
+test('Feishu rechecks virtualized paragraphs between two already mounted pictures', async () => {
+  const p = await browser.newPage()
+  const img = (id) =>
+    '<div class="block docx-image-block" data-block-id="' + id + '"><img src="' + pixel + '"></div>'
+  await p.setContent(
+    '<div class="docx-page-block"><div class="ace-line">标题</div>' + img('z') + img('a') + '</div>',
+  )
+  await p.evaluate(() => {
+    let pass = 0
+    window.draftProgress = () => {
+      if (++pass === 2)
+        document
+          .querySelector('[data-block-id=a]')
+          .insertAdjacentHTML(
+            'beforebegin',
+            '<div class="block docx-text-block" data-block-id="late"><div class="ace-line">图间说明</div></div>',
+          )
+    }
+  })
+  const data = await p.evaluate(scan, 'test')
+  assert.deepEqual(data.warnings, [])
+  assert.deepEqual(
+    data.items.map((x) => x.type),
+    ['image', 'text', 'image'],
+  )
+  assert.equal(data.items[1].html, '图间说明')
+  await p.close()
+})
+test('Feishu flags a paragraph that disappears across reads even with both images still present', async () => {
+  const p = await browser.newPage()
+  await p.setContent(
+    '<div class="docx-page-block"><div class="ace-line">标题</div><div class="block docx-image-block" data-block-id="prev"><img src="' +
+      pixel +
+      '"></div><div class="block docx-text-block" data-block-id="middle"><div class="ace-line">图间说明</div></div><div class="block docx-image-block" data-block-id="next"><img src="' +
+      pixel +
+      '"></div></div>',
+  )
+  await p.evaluate(() => {
+    window.draftProgress = () => document.querySelector('[data-block-id=middle]')?.remove()
+  })
+  const data = await p.evaluate(scan, 'test')
+  assert.match(data.warnings.join(''), /不一致/)
+  await p.close()
+})
 const mockBody = {
   wechat: '<div class="ProseMirror" contenteditable="true"></div>',
   zhihu: '<div class="public-DraftEditor-content" contenteditable="true"></div>',
@@ -312,6 +356,41 @@ test('Bilibili same-site editor frame, line numbers, captions and inline images'
   const got = await state(f.body, false)
   assert.equal(got.ordered, '示例\uFFFC')
   assert.equal(got.srcs[0], pixel)
+  await p.close()
+})
+test('Bilibili appends after a terminal image and stops on a mismatched selection', async () => {
+  const p = await browser.newPage()
+  await p.setContent(`<div class="ProseMirror eva3-editor" contenteditable="true"><p>图前</p><div class="eva3-enhanced-image-wrapper" contenteditable="false"><img class="eva3-image-content" style="width:80px;height:40px" src="${pixel}"></div></div>
+    <script>
+    const el = document.querySelector('.ProseMirror')
+    el.onclick = () => {
+      el.focus()
+      const range = document.createRange()
+      range.selectNode(window.wrong ? el.firstChild : el.lastChild)
+      getSelection().removeAllRanges()
+      getSelection().addRange(range)
+    }
+    el.onkeydown = e => {
+      if(e.key !== 'Enter') return
+      e.preventDefault()
+      const line = document.createElement('p')
+      line.append(document.createElement('br'))
+      el.append(line)
+      getSelection().collapse(line,0)
+    }
+    el.onpaste = e => {
+      e.preventDefault()
+      getSelection().anchorNode.textContent=e.clipboardData.getData('text/plain')
+    }
+    </script>`)
+  const body = p.locator('.ProseMirror')
+  const append = () => paste(body, { html: '<p>图后</p>', text: '图后' }, false, targets[2], 1)
+  await p.evaluate(() => (window.wrong = true))
+  await assert.rejects(append(), /末图未选中/)
+  assert.equal((await state(body, false)).ordered, '图前\uFFFC')
+  await p.evaluate(() => (window.wrong = false))
+  await append()
+  assert.equal((await state(body, false)).ordered, '图前\uFFFC图后')
   await p.close()
 })
 test('CSDN activates placeholder title and resumes only matching content', async () => {
