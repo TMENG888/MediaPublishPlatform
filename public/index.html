@@ -29,13 +29,6 @@
     </header>
     <main class="wrap">
       <section id="work">
-        <div class="intro">
-          <div>
-            <h1>文章分发</h1>
-            <p>从飞书导入图文，一键填入多个平台的文章编辑器。</p>
-          </div>
-          <span class="shield"><i data-i="shield-check"></i>人工审核模式</span>
-        </div>
         <div class="grid">
           <div class="left">
             <section class="panel source">
@@ -227,10 +220,13 @@
         <small>设置仅用于当前文档</small><button id="doneOptions" class="primary">完成</button>
       </div>
     </dialog>
-    <dialog id="guide">
+    <dialog id="guide" aria-labelledby="guideTitle">
       <div class="head">
-        <h2>使用帮助</h2>
-        <button data-close aria-label="关闭"><i data-i="x"></i></button>
+        <h2 id="guideTitle">使用帮助</h2>
+        <button id="copyGuide" class="secondary small" type="button">
+          <i data-i="copy" aria-hidden="true"></i>复制 Markdown
+        </button>
+        <button data-close aria-label="关闭" autofocus><i data-i="x"></i></button>
       </div>
       <ol>
         <li>
@@ -251,7 +247,7 @@
           标题超限时优先使用副标题，未填则按平台上限截取原题。完整原题保留在正文开头。可在分发前选填标签和封面，也可更新已打开的草稿。
         </li>
         <li>
-          应用仅在本机运行。清除预览和记录不会注销浏览器登录，也不会删除平台草稿。关闭服务前请自行保存需要保留的草稿。
+          本地版使用本机的独立浏览器，云端版通过远程桌面操作浏览器。清除预览和记录不会注销浏览器登录，也不会删除平台草稿。关闭服务前请自行保存需要保留的草稿。
         </li>
       </ol>
     </dialog>

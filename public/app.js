@@ -307,6 +307,18 @@ function tab(log) {
 $('home').onclick = () => tab(false)
 $('records').onclick = () => tab(true)
 $('help').onclick = () => openDialog('guide')
+$('copyGuide').onclick = async () => {
+  const steps = Array.from($('guide').querySelectorAll('ol > li'), (item, index) => {
+    return (index + 1) + '. ' + item.textContent.trim().replace(/\s+/g, ' ')
+  })
+  const markdown = '# 稿桥 DraftFlow 使用帮助\n\n' + steps.join('\n') + '\n'
+  try {
+    await navigator.clipboard.writeText(markdown)
+    toast('已复制 Markdown，可直接粘贴给 AI。')
+  } catch {
+    toast('复制失败，请允许剪贴板访问后重试。')
+  }
+}
 $('tiles').onchange = update
 $('all').onclick = () => {
   const all = $('all').textContent === '全选'

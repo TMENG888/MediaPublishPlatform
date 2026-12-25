@@ -88,7 +88,6 @@ h2,
 .controls,
 .field,
 .note,
-.shield,
 .entry,
 .foot,
 .brand,
@@ -179,14 +178,8 @@ h1 {
   margin-top: 6px;
   font-size: 15px;
 }
-.shield {
-  gap: 6px;
-  color: #3660bb;
-  background: #eaf0ff;
-  border: 1px solid #dce6ff;
-  border-radius: 20px;
-  padding: 6px 12px;
-  font-size: 13px;
+#work {
+  padding-top: clamp(16px, 2vw, 24px);
 }
 .grid {
   display: grid;
@@ -692,6 +685,11 @@ dialog::backdrop {
 dialog .head {
   margin-bottom: 15px;
 }
+#copyGuide {
+  margin-left: auto;
+  min-height: 32px;
+  padding-inline: 9px;
+}
 dialog ol {
   padding-left: 20px;
   margin-bottom: 0;
@@ -866,9 +864,6 @@ dialog li {
   }
   nav button {
     font-size: 14px;
-  }
-  .shield {
-    display: none;
   }
   .intro p {
     font-size: 13px;
