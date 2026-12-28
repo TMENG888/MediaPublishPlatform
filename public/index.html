@@ -7,9 +7,11 @@
     <link rel="icon" href="/brand.svg" />
     <link rel="stylesheet" href="/app.css" />
     <link rel="stylesheet" href="/options.css" />
+    <link rel="stylesheet" href="/engagement.css" />
     <script defer src="/rules.js"></script>
     <script defer src="/options.js"></script>
     <script defer src="/app.js"></script>
+    <script defer src="/engagement.js"></script>
   </head>
   <body>
     <header>
@@ -19,6 +21,7 @@
         </div>
         <nav>
           <button id="home" class="active"><i data-i="layout-grid"></i>分发工作台</button
+          ><button id="insightsTab"><i data-i="chart-no-axes-column"></i>互动数据</button
           ><button id="records"><i data-i="history"></i>任务记录</button>
         </nav>
         <div class="tools">
@@ -128,7 +131,66 @@
         </div>
         <div id="list" class="panel"></div>
       </section>
+      <section id="insights" hidden aria-labelledby="insightsTitle">
+        <div class="insights-heading">
+          <div>
+            <h1 id="insightsTitle">作品互动数据</h1>
+            <p>同步创作者后台的作品数据，查看各平台的反馈。</p>
+          </div>
+          <button id="syncInsights" class="primary" type="button">
+            <i data-i="refresh-cw"></i><span>一键同步</span>
+          </button>
+        </div>
+        <div id="insightsStatus" role="status"></div>
+        <div id="insightsPlatforms" aria-label="各平台同步状态"></div>
+        <section class="panel insights-section" aria-labelledby="compareTitle">
+          <div class="head insights-section-heading">
+            <div><h2 id="compareTitle">同一作品对比</h2><p id="groupBasis"></p></div>
+            <button id="linkWorks" type="button" class="secondary small"><i data-i="link"></i>关联作品</button>
+          </div>
+          <div class="insights-filters">
+            <label>作品 <select id="compareWork"></select></label>
+            <label>指标 <select id="compareMetric"></select></label>
+          </div>
+          <p id="metricNote" class="insights-muted"></p>
+          <div id="compareChart" aria-label="各平台指标对比"></div>
+          <button id="unlinkWorks" type="button" class="link small" hidden>解除手动关联</button>
+        </section>
+        <section class="panel insights-section" aria-labelledby="inventoryTitle">
+          <div class="head insights-section-heading">
+            <h2 id="inventoryTitle">全部作品</h2>
+            <span id="worksCount" class="insights-muted"></span>
+          </div>
+          <div class="insights-filters">
+            <label>平台 <select id="workPlatform"></select></label>
+            <label>搜索 <input id="workQuery" type="search" placeholder="输入作品标题" /></label>
+          </div>
+          <div class="insights-table-wrap">
+            <table class="insights-table">
+              <thead><tr><th>作品</th><th>平台</th><th>阅读 / 播放</th><th>赞同 / 点赞</th><th>评论</th><th>收藏</th><th>分享</th><th>展现</th><th>采集时间</th></tr></thead>
+              <tbody id="worksRows"></tbody>
+            </table>
+          </div>
+          <div class="insights-pager">
+            <button class="link small" id="worksPrev" type="button">上一页</button>
+            <span id="worksPage"></span>
+            <button class="link small" id="worksNext" type="button">下一页</button>
+          </div>
+        </section>
+      </section>
     </main>
+    <dialog id="linkWorksDialog" aria-labelledby="linkWorksTitle">
+      <div class="head">
+        <h2 id="linkWorksTitle">关联同一作品</h2>
+        <button data-close aria-label="关闭"><i data-i="x"></i></button>
+      </div>
+      <form id="linkWorksForm">
+        <p class="insights-muted">选择同一作品在不同平台的记录，每个平台可选一条。</p>
+        <label>作品名称 <input id="linkedTitle" maxlength="180" required /></label>
+        <div id="linkChoices"></div>
+        <button class="primary" type="submit">保存关联</button>
+      </form>
+    </dialog>
     <dialog id="options">
       <div class="head">
         <h2>分发设置</h2>

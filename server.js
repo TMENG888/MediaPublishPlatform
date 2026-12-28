@@ -11,6 +11,7 @@ const platforms = require('./lib/platforms')
 const { normalizeOptions, optionKey, hash } = require('./lib/options')
 const { applyTopics } = require('./lib/topics')
 const { finishMetadata } = require('./lib/metadata')
+const { engagement } = require('./lib/engagement')
 const port = Number(process.env.PORT || 4318)
 let host = '127.0.0.1:' + port
 const folder = process.env.DRAFTFLOW_DATA_DIR || path.join(__dirname, '.local')
@@ -26,6 +27,7 @@ const load = (file, fallback) => {
   }
 }
 const history = load(historyFile, [])
+const insights = engagement(path.join(folder, 'engagement.json'), context, history)
 let saved = load(settingsFile, null)
 const optionsFor = (url) => (saved?.url === url ? saved.options : normalizeOptions())
 const keyFor = (url, id) => (saved?.url === url ? saved.keys[id] : '')
@@ -259,6 +261,8 @@ async function action(a) {
     return
   }
   if (busy) throw Error('当前任务正在运行。')
+  if (insights.busy && ['read', 'start', 'retry'].includes(a.op))
+    throw Error('请等待互动数据同步完成后再分发。')
   if (a.op === 'clear') {
     history.length = 0
     current = null
@@ -331,7 +335,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, {}, 403)
   const url = req.url
   try {
-    if (req.method === 'POST' && url === '/api/action') {
+    if (req.method === 'POST' && (url === '/api/action' || url === '/api/engagement')) {
       if (req.headers.origin !== 'http://' + host || req.headers['content-type'] !== 'application/json')
         return send(res, {}, 403)
       let body = ''
@@ -340,11 +344,18 @@ const server = http.createServer(async (req, res) => {
         body += chunk
         if (body.length > 32000000) throw Error('封面总大小过大，请减少图片或缩小尺寸。')
       }
-      await action(JSON.parse(body))
+      const input = JSON.parse(body)
+      if (url === '/api/engagement') {
+        if (busy && input.op === 'sync') throw Error('请等待分发任务完成后再同步。')
+        await insights.action(input)
+        return send(res, insights.snapshot())
+      }
+      await action(input)
       return send(res, snapshot())
     }
     if (req.method !== 'GET') return send(res, {}, 405)
     if (url === '/api/state') return send(res, snapshot())
+    if (url === '/api/engagement') return send(res, insights.snapshot())
     if (current && url === '/api/settings/' + current.id) return send(res, optionsFor(current.url))
     if (current && url === '/api/preview/' + current.id) return send(res, current.article.parts)
     const file = assets.get(url === '/' ? '/index.html' : url)

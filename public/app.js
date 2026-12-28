@@ -298,14 +298,15 @@ async function act(op, extra = {}) {
     schedule()
   }
 }
-function tab(log) {
-  $('work').hidden = log
-  $('logs').hidden = !log
-  $('home').classList.toggle('active', !log)
-  $('records').classList.toggle('active', log)
+function tab(view) {
+  if (view !== 'insights' && location.hash === '#insights') history.replaceState(null, '', location.pathname)
+  for (const [button, section] of [['home', 'work'], ['records', 'logs'], ['insightsTab', 'insights']]) {
+    $(section).hidden = view !== section
+    $(button).classList.toggle('active', view === section)
+  }
 }
-$('home').onclick = () => tab(false)
-$('records').onclick = () => tab(true)
+$('home').onclick = () => tab('work')
+$('records').onclick = () => tab('logs')
 $('help').onclick = () => openDialog('guide')
 $('copyGuide').onclick = async () => {
   const steps = Array.from($('guide').querySelectorAll('ol > li'), (item, index) => {
