@@ -148,7 +148,9 @@
               <h2 id="featuredTitle">作品总览</h2>
               <button id="jumpComparison" class="link small" type="button">查看指标</button>
             </div>
-            <label class="insights-field">选择作品 <select id="compareWork"></select></label>
+            <button id="compareWork" class="insights-work-picker" type="button" aria-haspopup="dialog">
+              <i data-i="images"></i><small>选择作品</small><span>等待同步</span><i data-i="chevron-right"></i>
+            </button>
             <div id="featuredWork"></div>
           </section>
           <section class="panel insights-traffic" aria-labelledby="trafficTitle">
@@ -199,7 +201,7 @@
           </div>
           <div class="insights-table-wrap">
             <table class="insights-table">
-              <thead><tr><th>作品</th><th>平台</th><th>阅读 / 播放</th><th>赞同 / 点赞</th><th>评论</th><th>收藏</th><th>分享</th><th>展现</th><th>采集时间</th></tr></thead>
+              <thead><tr><th>作品</th><th>平台</th><th>阅读量</th><th>赞同 / 点赞</th><th>评论</th><th>收藏</th><th>分享</th><th>展现</th><th>采集时间</th></tr></thead>
               <tbody id="worksRows"></tbody>
             </table>
           </div>
@@ -211,6 +213,18 @@
         </section>
       </section>
     </main>
+    <dialog id="workPickerDialog" aria-labelledby="workPickerTitle">
+      <div class="head">
+        <h2 id="workPickerTitle">选择作品</h2>
+        <button data-close aria-label="关闭"><i data-i="x"></i></button>
+      </div>
+      <div class="work-picker-tools">
+        <label class="insights-field">搜索作品 <input id="pickerQuery" type="search" placeholder="搜索原题或平台标题" /></label>
+        <button id="matchWorks" type="button" class="secondary small"><i data-i="sparkles"></i><span>DeepSeek 归类</span></button>
+      </div>
+      <p id="pickerStatus" class="insights-muted" role="status"></p>
+      <div id="pickerGrid"></div>
+    </dialog>
     <dialog id="measureDialog" aria-labelledby="measureTitle">
       <div class="head">
         <h2 id="measureTitle">统计口径与评分</h2>
@@ -222,7 +236,7 @@
         <li>评分范围为 0 至 100，按同平台、同作品类型、同指标口径计算。每项至少有 5 件其他作品可参考。评估划走率或不感兴趣率时，越低分越高。</li>
         <li>标题与封面合评取划走率和推荐页点击率的相对分均值。影响力取完播或完读率与收藏率的均值。兴趣值取点赞认同率与不感兴趣率的均值。内容价值参考平均阅读或观看时长，议论效应展示评论量。</li>
         <li>合评、影响力和兴趣值都需要两项指标齐全。指标差异可用来提出测试假设，标题、封面和推荐环境的影响需要对照内容验证。</li>
-        <li>作品流量合计取当前作品已提供的阅读或播放计数，跨平台口径可能不同。每日变化按北京时间合并采样，同平台相邻日期且口径一致时才计算差值。</li>
+        <li>流量合计使用阅读量。平台有直报阅读量时直接采用，图文优先用播放量乘以文案展开率，长文优先乘以详情页进入率。两个转化率取一项，结果四舍五入并标「约」。缺少转化率时留空。每日变化按北京时间记录，且同平台相邻日期需使用同一口径。</li>
       </ol>
     </dialog>
     <dialog id="linkWorksDialog" aria-labelledby="linkWorksTitle">

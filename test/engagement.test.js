@@ -5,6 +5,70 @@ const { chromium } = require('playwright-core')
 const { collect, normalizeWork, groupWorks } = require('../lib/engagement')
 const { advancedMetric, reviewWorks, dayKey, recordTraffic } = require('../lib/insight-metrics')
 const { observeDouyin } = require('../lib/insight-source')
+const { planMatches, identifyWorks, applyMatches } = require('../lib/work-matching')
+
+test('DeepSeek receives titles and platform only and cannot force invalid IDs or overwrite manual work', async () => {
+  const works = [
+    {
+      key: 'a',
+      platform: 'wechat',
+      title: '用 Agent 做技术选型',
+      metrics: { views: { n: 800 } },
+      cover: 'https://mmbiz.qpic.cn/image',
+    },
+    { key: 'b', platform: 'douyin', title: 'Agent 技术选型实战', metrics: { views: { n: 30 } } },
+    { key: 'c', platform: 'zhihu', title: '人工匹配过的文章', metrics: {} },
+  ]
+  const groups = [
+    { id: 'a', title: works[0].title, keys: ['a'], basis: 'source' },
+    { id: 'b', title: works[1].title, keys: ['b'], basis: 'single' },
+    { id: 'm', title: works[2].title, keys: ['c'], basis: 'manual' },
+  ]
+  const plan = planMatches(groups, works)
+  const matches = await identifyWorks(plan, 'test-key', async (url, options) => {
+    assert.equal(url, 'https://api.deepseek.com/chat/completions')
+    const prompt = JSON.parse(JSON.parse(options.body).messages[1].content)
+    assert.equal(prompt.length, 1)
+    assert.deepEqual(Object.keys(prompt[0].left[0]), ['platform', 'title'])
+    return { ok: true, json: async () => ({ choices: [{ message: { content: '{"same":[4,1,1]}' } }] }) }
+  })
+  assert.deepEqual(matches, [['a', 'b']])
+  const normalize = (title) => title.replace(/\s/g, '')
+  const merged = applyMatches(groups, works, matches, [], normalize)
+  assert.deepEqual(merged[0].keys.sort(), ['a', 'b'])
+  assert.equal(merged[0].basis, 'ai')
+  assert.ok(merged.some((group) => group.id === 'm'))
+  assert.equal(applyMatches(groups, works, matches, [['a', 'b']], normalize).length, 3)
+  assert.equal(applyMatches(groups, works, [['b', 'c']], [], normalize).length, 3)
+})
+
+test('AI grouping retains duplicate versions without counting a platform twice', () => {
+  const works = [
+    { key: 'a', platform: 'wechat', title: '同一标题', at: 1, metrics: { views: { n: 200 } } },
+    { key: 'b', platform: 'wechat', title: '同一 标题', at: 2, metrics: { views: { n: 20 } } },
+    { key: 'c', platform: 'douyin', title: '改过的标题', at: 1, metrics: {} },
+  ]
+  const groups = works.map((w) => ({ id: w.key, title: w.title, keys: [w.key], basis: 'single' }))
+  const result = applyMatches(groups, works, [['a', 'b', 'c']], [], (title) => title.replace(/\s/g, ''))
+  assert.deepEqual(result[0].keys, ['b', 'c'])
+  assert.deepEqual(result[0].variants, ['a', 'b', 'c'])
+  assert.equal(applyMatches(groups, works, [['a', 'b']], [], (title) => title).length, 3)
+})
+
+test('Keep an infographic and the full technical guide separate', () => {
+  const works = [
+    { key: 'a', platform: 'wechat', title: 'AI 决策模型，一张图讲透三种核心机制', metrics: {} },
+    { key: 'b', platform: 'bilibili', title: 'AI 决策模型完整技术指南：三种核心机制', metrics: {} },
+  ]
+  const groups = works.map((work) => ({
+    id: work.key,
+    title: work.title,
+    keys: [work.key],
+    basis: 'single',
+  }))
+  assert.equal(planMatches(groups, works).pairs.length, 0)
+  assert.equal(applyMatches(groups, works, [['a', 'b']], [], (title) => title).length, 2)
+})
 
 test('Preserve distinct entry metrics and normalize explicit percentage and duration units', () => {
   assert.deepEqual(advancedMetric('推荐页点击率', '2.50％'), [
@@ -12,11 +76,108 @@ test('Preserve distinct entry metrics and normalize explicit percentage and dura
     { n: 0.025, raw: '2.50%', label: '推荐页点击率', unit: 'rate' },
   ])
   assert.equal(advancedMetric('详情页进入率', '2.5%')[0], 'detailCtr')
+  assert.equal(advancedMetric('文案展开率', '4.05%')[0], 'expansionRate')
   assert.equal(advancedMetric('封面点击率', '0%')[1].n, 0)
   assert.equal(advancedMetric('平均阅读时长', '0.25 分钟')[1].n, 15)
   assert.equal(advancedMetric('平均观看时长', '01:10')[1].n, 70)
   assert.equal(advancedMetric('完播率', '2.5'), null)
   assert.equal(advancedMetric('划走率', '101%'), null)
+})
+
+test('Prefer real reads and use one matching conversion rate for play-based works', () => {
+  const at = Date.parse('2026-12-28T08:00:00+08:00')
+  const list = [
+    {
+      kind: 'article',
+      metrics: { views: { n: 321, label: '阅读人数' }, detailCtr: { n: 0.2, unit: 'rate' } },
+    },
+    {
+      kind: 'article',
+      metrics: {
+        views: { n: 4420, label: '播放量' },
+        detailCtr: { n: 0.0325, unit: 'rate', label: '详情页进入率' },
+        expansionRate: { n: 0.05, unit: 'rate', label: '文案展开率' },
+      },
+    },
+    {
+      kind: 'note',
+      metrics: {
+        views: { n: 692, label: '播放' },
+        detailCtr: { n: 0.06, unit: 'rate', label: '详情页进入率' },
+        expansionRate: { n: 0.0405, unit: 'rate', label: '文案展开率' },
+      },
+    },
+    {
+      kind: 'video',
+      metrics: { views: { n: 200, label: '播放' }, completion: { n: 0.5, unit: 'rate' } },
+    },
+    {
+      kind: 'note',
+      metrics: {
+        views: { n: 200, label: '播放' },
+        expansionRate: { n: 0, unit: 'rate', label: '文案展开率' },
+      },
+    },
+  ]
+  const [native, article, note, missing, zero] = reviewWorks(
+    list.map((work) => ({ ...work, platform: 'douyin', at })),
+  )
+  assert.equal(native.metrics.reads.n, 321)
+  assert.equal(native.metrics.reads.estimated, undefined)
+  assert.equal(article.metrics.reads.n, 144)
+  assert.equal(article.metrics.reads.source, '按详情页进入率估算')
+  assert.equal(note.metrics.reads.n, 28)
+  assert.equal(note.metrics.reads.source, '按文案展开率估算')
+  assert.equal(note.metrics.reads.approximate, true)
+  assert.equal(missing.metrics.reads, undefined)
+  assert.equal(zero.metrics.reads.n, 0)
+  assert.equal(
+    normalizeWork('douyin', {
+      title: '图文',
+      date: '2026-12-28',
+      metrics: [
+        ['播放', '300'],
+        ['阅读量', '51'],
+      ],
+    }).metrics.views.n,
+    51,
+  )
+})
+
+test('Migrate real read snapshots without reusing older play counts or rates for the trend', () => {
+  const at = Date.parse('2026-12-28T08:00:00+08:00')
+  const yesterday = at - 86400000
+  const olderReading = { n: 11, label: '阅读量', day: dayKey(yesterday), at: yesterday }
+  const olderPlayback = { n: 300, label: '播放', day: dayKey(yesterday), at: yesterday }
+  const [native, estimate, stale] = reviewWorks([
+    { platform: 'zhihu', at, metrics: { views: { n: 45, label: '阅读量' } }, traffic: [olderReading] },
+    {
+      platform: 'douyin',
+      at,
+      metrics: {
+        views: { n: 120, label: '播放' },
+        detailCtr: { n: 0.3, unit: 'rate', label: '详情页进入率' },
+      },
+      traffic: [olderPlayback],
+    },
+    {
+      platform: 'douyin',
+      at,
+      metrics: { views: { n: 100, label: '播放' } },
+      details: { expansionRate: { n: 0.4, unit: 'rate', label: '文案展开率', at: yesterday } },
+    },
+  ])
+  assert.deepEqual(
+    native.traffic.map((row) => row.n),
+    [11, 45],
+  )
+  assert.deepEqual(
+    estimate.traffic.map((row) => row.n),
+    [36],
+  )
+  assert.equal(estimate.traffic[0].estimated, true)
+  assert.equal(stale.metrics.reads.n, 40)
+  assert.deepEqual(stale.traffic, [])
 })
 
 test('Score against comparable peers and leave incomplete combinations and invalid rates missing', () => {

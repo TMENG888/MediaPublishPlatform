@@ -11,7 +11,7 @@ const platforms = require('./lib/platforms')
 const { normalizeOptions, optionKey, hash } = require('./lib/options')
 const { applyTopics } = require('./lib/topics')
 const { finishMetadata } = require('./lib/metadata')
-const { engagement } = require('./lib/engagement')
+const { engagement, coverHosts } = require('./lib/engagement')
 const port = Number(process.env.PORT || 4318)
 let host = '127.0.0.1:' + port
 const folder = process.env.DRAFTFLOW_DATA_DIR || path.join(__dirname, '.local')
@@ -328,7 +328,8 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
+    "default-src 'self'; img-src 'self' data: " + coverHosts.flatMap((host) => ['https://' + host, 'https://*.' + host]).join(' ') +
+      "; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'",
   )
   res.setHeader('Referrer-Policy', 'no-referrer')
   if (req.headers.host !== host || (req.headers['sec-fetch-site'] === 'cross-site' && req.url !== '/'))

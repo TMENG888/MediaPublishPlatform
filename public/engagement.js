@@ -1,6 +1,6 @@
 ;(() => {
   const counts = {
-    views: '阅读 / 播放',
+    reads: '阅读量',
     likes: '赞同 / 点赞',
     comments: '评论',
     saves: '收藏',
@@ -13,6 +13,7 @@
     recommendationCtr: '推荐页点击率',
     coverCtr: '封面点击率',
     detailCtr: '详情页进入率',
+    expansionRate: '文案展开率',
     packagingScore: '标题与封面合评',
     completion: '完播 / 完读率',
     saveRate: '收藏率',
@@ -25,8 +26,8 @@
     discussionScore: '议论效应',
   }
   const sections = {
-    流量: ['views', 'impressions', 'shares'],
-    留存: ['swipe', 'recommendationCtr', 'coverCtr', 'detailCtr', 'packagingScore'],
+    流量: ['reads', 'impressions', 'shares'],
+    留存: ['swipe', 'recommendationCtr', 'coverCtr', 'detailCtr', 'expansionRate', 'packagingScore'],
     作品价值: [
       'impactScore',
       'interestScore',
@@ -42,6 +43,7 @@
     议论效应: ['comments', 'discussionScore'],
   }
   const guidance = {
+    reads: '平台直报或按展开率、详情页进入率估算。估算值标为「约」。',
     packagingScore: '划走率越低、推荐页点击率越高，标题与封面合评分越高。',
     impactScore: '完播或完读率与收藏率的同类百分位等权计算。',
     interestScore: '点赞认同率与不感兴趣率的同类百分位等权计算，不感兴趣率越低越好。',
@@ -51,6 +53,7 @@
     recommendationCtr: '越高越好。这个指标取决于推荐场景和受众，也受标题、封面影响。',
     coverCtr: '平台直接提供的封面点击率。',
     detailCtr: '用户进入作品详情页的比例，沿用平台的入口定义。',
+    expansionRate: '用户展开图文文案的比例。',
     duration: '图文与视频的时长分开评估，平台可用的时间范围可能不同。',
   }
   const colors = {
@@ -99,6 +102,10 @@
     reading = false
   let metricSection = '流量',
     trafficDays = 30
+  let selectedId = '',
+    anchorWork = '',
+    pickerLimit = 36,
+    pickerRender = ''
 
   function options(element, choices) {
     const previous = element.value
@@ -106,7 +113,8 @@
     if (choices.some(([key]) => key === previous)) element.value = previous
   }
   const byPlatform = (id) => model.platforms.find((item) => item.id === id)
-  const currentGroup = () => model?.groups.find((group) => group.id === $('compareWork').value)
+  const currentGroup = () => model?.groups.find((group) => group.id === selectedId)
+  const includesWork = (group, key) => (group.variants || group.keys).includes(key)
   const selectedWorks = () => {
     const keys = new Set(currentGroup()?.keys || [])
     return model.works.filter((work) => keys.has(work.key))
@@ -126,20 +134,20 @@
   function trafficChange(work, days) {
     const history = work.traffic || []
     const end = history.at(-1)
-    if (!end || end.approximate) return null
+    if (!end?.comparable || end.basis !== work.metrics.reads?.basis) return null
     const before = new Date(Date.parse(end.day) - days * 86400000).toISOString().slice(0, 10)
     const start = history.find(
-      (point) => point.day === before && !point.approximate && point.label === end.label,
+      (point) => point.day === before && point.comparable && point.basis === end.basis,
     )
     if (!start) return null
-    return { n: end.n - start.n, end: end.day }
+    return { n: end.n - start.n, end: end.day, estimated: end.estimated }
   }
-  const delta = (n) => (n > 0 ? '+' : '') + formatter.format(n)
+  const delta = (n, estimated) => (estimated ? '约 ' : '') + (n > 0 ? '+' : '') + formatter.format(n)
   const shortDay = (value) => value.slice(5).replace('-', '/')
   function trafficSpark(work, platform) {
-    if (!work?.metrics.views) return ''
+    if (!work?.metrics.reads) return ''
     const data = (work.traffic || []).filter(
-      (x) => x.day >= day(30) && !x.approximate && x.label === work.metrics.views.label,
+      (x) => x.day >= day(30) && x.comparable && x.basis === work.metrics.reads.basis,
     )
     if (data.length < 2) return '<p class="insights-flat-trend">等待更多采样</p>'
     const low = Math.min(...data.map((x) => x.n)),
@@ -178,8 +186,8 @@
   }
   function renderTraffic() {
     const works = selectedWorks()
-    const available = works.filter((work) => work.metrics.views)
-    const total = metricSum(works, 'views')
+    const available = works.filter((work) => work.metrics.reads)
+    const total = metricSum(works, 'reads')
     const newest = available
       .map((work) => work.traffic?.at(-1)?.day)
       .filter(Boolean)
@@ -199,7 +207,10 @@
         ' 个平台">' +
         days +
         ' 天 <strong>' +
-        delta(change) +
+        delta(
+          change,
+          got.some((entry) => entry.estimated),
+        ) +
         '</strong></span>'
       )
     })
@@ -210,7 +221,7 @@
       available.length +
       ' / ' +
       works.length +
-      ' 个已收录平台 · 累计阅读 / 播放</p>' +
+      ' 个已收录平台 · 累计阅读量</p>' +
       (changes.length ? '<div class="insights-traffic-changes">' + changes.join('') + '</div>' : '')
     const series = []
     for (let offset = trafficDays - 1; offset >= 0; offset--) {
@@ -218,11 +229,11 @@
       const from = day(offset + 1)
       const values = available.flatMap((work) => {
         const history = work.traffic || []
-        const high = history.find((point) => point.day === until && !point.approximate)
-        const low = history.find((point) => point.day === from && !point.approximate)
+        const high = history.find((point) => point.day === until && point.comparable)
+        const low = history.find((point) => point.day === from && point.comparable)
         const p = byPlatform(work.platform)
-        return high && low && high.label === low.label
-          ? [{ label: p.name, id: p.id, n: high.n - low.n }]
+        return high && low && high.basis === low.basis
+          ? [{ label: p.name, id: p.id, n: high.n - low.n, estimated: high.estimated }]
           : []
       })
       series.push({ day: until, values })
@@ -230,7 +241,7 @@
     const defined = series.filter((item) => item.values.length)
     if (!defined.length) {
       $('trafficChart').innerHTML =
-        '<p class="insights-empty insights-trend-empty">有两个相邻日期的流量快照后，会显示每日阅读或播放变化。</p>'
+        '<p class="insights-empty insights-trend-empty">有两个相邻日期的流量快照后，会显示每日阅读量变化。</p>'
       return
     }
     const max = Math.max(
@@ -251,7 +262,7 @@
         const title = esc(
           shortDay(day) +
             (values.length
-              ? ' · ' + values.map((v) => v.label + ' ' + delta(v.n)).join('，')
+              ? ' · ' + values.map((v) => v.label + ' ' + delta(v.n, v.estimated)).join('，')
               : ' · 无相邻记录'),
         )
         let up = axis,
@@ -315,7 +326,7 @@
             '<p>' +
             shortDay(day) +
             ' · ' +
-            values.map((v) => esc(v.label) + ' ' + delta(v.n)).join('，') +
+            values.map((v) => esc(v.label) + ' ' + delta(v.n, v.estimated)).join('，') +
             '</p>',
         )
         .join('') +
@@ -325,14 +336,17 @@
     const group = currentGroup(),
       works = selectedWorks()
     if (!group) {
+      $('compareWork').querySelector('span').textContent = '等待同步'
       $('featuredWork').innerHTML = '<p class="insights-empty">同步后可查看作品在各平台的表现。</p>'
       return
     }
-    const traffic = metricSum(works, 'views')
+    $('compareWork').querySelector('span').textContent = group.title
+    $('compareWork').title = group.title
+    const traffic = metricSum(works, 'reads')
     const impressions = metricSum(works, 'impressions')
     const comments = metricSum(works, 'comments')
     const summary = [
-      ['阅读 / 播放', traffic],
+      ['阅读量', traffic],
       ['展现', impressions],
       ['评论', comments],
     ]
@@ -353,7 +367,7 @@
             '<span>' +
             esc(p.name) +
             '</span><b>' +
-            display(work.metrics.views) +
+            display(work.metrics.reads) +
             '</b></li>'
           )
         })
@@ -374,6 +388,96 @@
       '</div>'
     paintIcons()
   }
+  const normalizedSearch = (value) =>
+    value
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[\p{P}\s]/gu, '')
+  function chooseGroup(group, anchor = group?.keys[0]) {
+    if (!group) return
+    selectedId = group.id
+    anchorWork = anchor
+    renderWorkFocus()
+  }
+  function renderPicker() {
+    if (!model || !$('workPickerDialog').open) return
+    const search = normalizedSearch($('pickerQuery').value)
+    const lookup = new Map(model.works.map((work) => [work.key, work]))
+    const entries = model.groups
+      .map((group) => ({
+        group,
+        versions: (group.variants || group.keys).map((key) => lookup.get(key)).filter(Boolean),
+      }))
+      .filter(
+        ({ group, versions }) =>
+          !search ||
+          [group.title, ...versions.map((work) => work.title)].some((title) =>
+            normalizedSearch(title).includes(search),
+          ),
+      )
+    const matching = model.matching || {}
+    const merged = model.groups.filter((group) => group.basis === 'ai').length
+    $('matchWorks').disabled = model.busy || pending || !matching.enabled || model.works.length < 2
+    $('matchWorks').querySelector('span').textContent = matching.running ? '正在归类…' : 'DeepSeek 归类'
+    $('pickerStatus').textContent =
+      matching.error ||
+      (matching.running
+        ? '正在识别不同平台上的同一作品。'
+        : entries.length +
+          ' 个作品 · ' +
+          merged +
+          ' 组 DeepSeek 匹配' +
+          (matching.enabled ? ' · 归类仅使用已收录标题和平台' : ' · 本机尚未配置 DeepSeek'))
+    const nextRender = JSON.stringify([
+      pickerLimit,
+      selectedId,
+      entries
+        .slice(0, pickerLimit)
+        .map(({ group, versions }) => [
+          group.id,
+          group.title,
+          versions.map((w) => [w.platform, w.cover]),
+        ]),
+    ])
+    if (nextRender === pickerRender) return
+    pickerRender = nextRender
+    $('pickerGrid').innerHTML =
+      entries
+        .slice(0, pickerLimit)
+        .map(({ group, versions }) => {
+          const image = versions.find((work) => work.cover)
+          const platforms = [...new Set(versions.map((work) => work.platform))]
+          const cover = image
+            ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(image.cover) + '" alt="">'
+            : ''
+          return (
+            '<button type="button" class="work-tile" data-pick-group="' +
+            esc(group.id) +
+            '" aria-pressed="' +
+            String(group.id === selectedId) +
+            '"><span class="work-tile-cover">' +
+            '<span class="work-tile-placeholder"><i data-i="file-text"></i>' +
+            esc(group.title.slice(0, 40)) +
+            '</span>' +
+            cover +
+            '<small>' +
+            platforms.length +
+            ' 个平台</small></span><strong>' +
+            esc(group.title) +
+            '</strong>' +
+            '<span class="work-tile-platforms">' +
+            platforms.map((id) => esc(byPlatform(id).name)).join(' · ') +
+            '</span></button>'
+          )
+        })
+        .join('') || '<p class="insights-empty">没有符合条件的作品。</p>'
+    if (entries.length > pickerLimit)
+      $('pickerGrid').insertAdjacentHTML(
+        'beforeend',
+        '<button class="secondary work-picker-more" type="button" data-picker-more>显示更多作品</button>',
+      )
+    paintIcons()
+  }
   function renderNotes() {
     const works = selectedWorks()
     const rankBadge = (value) => (value >= 70 ? '靠前' : value <= 30 ? '靠后' : '居中')
@@ -385,10 +489,10 @@
       '</strong><span>' +
       esc(text) +
       '</span></button>'
-    const views = works
-      .filter((w) => w.metrics.views)
-      .sort((a, b) => b.metrics.views.n - a.metrics.views.n)
-    const traffic = views[0]
+    const reads = works
+      .filter((w) => w.metrics.reads)
+      .sort((a, b) => b.metrics.reads.n - a.metrics.reads.n)
+    const traffic = reads[0]
     const make = (field, name, fallback) => {
       const ranked = works
         .filter((w) => w.metrics[field])
@@ -434,12 +538,12 @@
         traffic
           ? byPlatform(traffic.platform).name +
               ' 的' +
-              traffic.metrics.views.label +
+              traffic.metrics.reads.label +
               '为 ' +
-              display(traffic.metrics.views) +
+              display(traffic.metrics.reads) +
               '，是当前作品已提供数据中的最高值。'
           : '同步后查看各平台流量。',
-        'views',
+        'reads',
       ) +
       note('标题与封面', retention, 'swipe') +
       note('作品影响力', impact, 'impactScore') +
@@ -452,7 +556,7 @@
     $('insightsPlatforms').innerHTML = model.platforms
       .map((p) => {
         const work = selected.get(p.id)
-        const views = work?.metrics.views
+        const reads = work?.metrics.reads
         const growth = work && trafficChange(work, 7)
         const detail =
           p.detail || (p.status === 'queued' ? '即将打开创作者后台。' : '点击同步读取作品列表。')
@@ -475,15 +579,16 @@
           esc(statuses[p.status] || '') +
           '</span></div>' +
           '<b class="insights-number">' +
-          display(views) +
+          display(reads) +
           '<small> ' +
-          esc(views?.label || '阅读 / 播放') +
+          esc(reads?.label || '阅读量') +
           '</small></b>' +
           '<p class="insights-traffic-caption">' +
-          (views
-            ? stamp(work.at) + ' 采集' + (growth ? ' · 7 天 ' + delta(growth.n) : '')
+          (reads
+            ? esc(reads.estimated ? reads.source : stamp(work.at) + ' 采集') +
+              (growth ? ' · 7 天 ' + delta(growth.n, growth.estimated) : '')
             : work
-              ? '平台暂未提供流量'
+              ? '暂无阅读量或估算所需数据'
               : '当前作品未关联') +
           '</p>' +
           trafficSpark(work, p) +
@@ -522,9 +627,11 @@
         manual: '手动关联',
         source: '按稿桥分发记录匹配',
         title: '按标题匹配，请核对是否为同一作品',
+        ai: 'DeepSeek 识别 · 每个平台选用一条记录',
         single: '目前只有一个平台的记录，可手动关联其他平台。',
       }[group?.basis] || ''
-    $('unlinkWorks').hidden = group?.basis !== 'manual'
+    $('unlinkWorks').hidden = !['manual', 'ai'].includes(group?.basis)
+    $('unlinkWorks').textContent = group?.basis === 'ai' ? '解除 AI 归类' : '解除手动关联'
     $('unlinkWorks').disabled = model.busy || pending
     $('syncDetails').disabled = model.busy || pending || !works.length
     $('metricNote').textContent = works.length
@@ -548,7 +655,11 @@
                 rank.n +
                 ' 分'
               : ''
-            const detail = [metric?.label, relative, metric?.at ? '详情采集 ' + stamp(metric.at) : '']
+            const detail = [
+              metric?.source || metric?.label,
+              relative,
+              metric?.at ? '采集 ' + stamp(metric.at) : '',
+            ]
               .filter(Boolean)
               .join(' · ')
             return (
@@ -612,7 +723,7 @@
                 const metric = w.metrics[name]
                 return (
                   '<td title="' +
-                  esc(metric ? metric.label + ' ' + metric.raw : '平台未提供') +
+                  esc(metric ? (metric.source || metric.label) + ' ' + metric.raw : '平台未提供') +
                   '">' +
                   display(metric) +
                   '</td>'
@@ -654,26 +765,27 @@
     $('syncInsights').querySelector('span').textContent = model.busy ? '同步中…' : '一键同步'
     $('linkWorks').disabled =
       model.busy || pending || new Set(model.works.map((work) => work.platform)).size < 2
-    $('insightsStatus').textContent = model.busy
-      ? '同步进行中，' + queued + ' 个平台正在处理或等待。'
-      : done
-        ? model.works.length +
-          ' 件已收录作品 · ' +
-          model.groups.filter((g) => g.keys.length > 1).length +
-          ' 组跨平台作品'
-        : '首次同步时，请在各平台的创作者后台完成登录。'
-    options(
-      $('compareWork'),
-      model.groups.length
-        ? model.groups.map((g) => [
-            g.id,
-            g.title + (g.keys.length > 1 ? '（' + g.keys.length + ' 个平台）' : ''),
-          ])
-        : [['', '等待同步']],
-    )
+    $('insightsStatus').textContent = model.matching?.running
+      ? 'DeepSeek 正在识别同一作品。'
+      : model.busy
+        ? '同步进行中，' + queued + ' 个平台正在处理或等待。'
+        : done
+          ? model.works.length +
+            ' 件已收录作品 · ' +
+            model.groups.filter((g) => g.keys.length > 1).length +
+            ' 组跨平台作品'
+          : '首次同步时，请在各平台的创作者后台完成登录。'
+    if (!currentGroup()) {
+      const selected = model.groups.find((g) => includesWork(g, anchorWork)) || model.groups[0]
+      selectedId = selected?.id || ''
+      anchorWork =
+        anchorWork && selected && includesWork(selected, anchorWork) ? anchorWork : selected?.keys[0]
+    }
+    $('compareWork').disabled = !model.groups.length
     options($('workPlatform'), [['', '全部平台'], ...model.platforms.map((p) => [p.id, p.name])])
     renderWorkFocus()
     renderWorks()
+    renderPicker()
   }
   async function refresh(command) {
     if (command && pending) return false
@@ -764,7 +876,37 @@
     if (button?.dataset.sync) void refresh({ op: 'sync', id: button.dataset.sync })
     if (button?.dataset.portal) void refresh({ op: 'focus', id: button.dataset.portal })
   }
-  $('compareWork').onchange = renderWorkFocus
+  $('compareWork').onclick = () => {
+    pickerLimit = 36
+    $('pickerQuery').value = ''
+    openDialog('workPickerDialog')
+    renderPicker()
+    $('pickerQuery').focus()
+  }
+  $('pickerQuery').oninput = () => {
+    pickerLimit = 36
+    renderPicker()
+  }
+  $('pickerGrid').onclick = (event) => {
+    const button = event.target.closest('button')
+    if (button?.hasAttribute('data-picker-more')) {
+      pickerLimit += 36
+      renderPicker()
+      return
+    }
+    const group = model.groups.find((item) => item.id === button?.dataset.pickGroup)
+    if (!group) return
+    chooseGroup(group)
+    $('workPickerDialog').close()
+  }
+  $('pickerGrid').addEventListener(
+    'error',
+    (event) => {
+      if (event.target instanceof HTMLImageElement) event.target.hidden = true
+    },
+    true,
+  )
+  $('matchWorks').onclick = () => refresh({ op: 'match' })
   $('compareMetric').onchange = renderComparison
   $('workPlatform').onchange = $('workQuery').oninput = () => {
     if (!model) return
@@ -782,8 +924,10 @@
   $('worksRows').onclick = (event) => {
     const key = event.target.closest('button')?.dataset.compare
     if (!key) return
-    $('compareWork').value = model.groups.find((group) => group.keys.includes(key)).id
-    renderWorkFocus()
+    chooseGroup(
+      model.groups.find((group) => includesWork(group, key)),
+      key,
+    )
     $('compareTitle').scrollIntoView({ block: 'center' })
     $('compareWork').focus({ preventScroll: true })
   }
@@ -814,17 +958,18 @@
     const title = $('linkedTitle').value
     if (await refresh({ op: 'group', keys, title })) {
       $('linkWorksDialog').close()
-      $('compareWork').value = model.groups.find(
-        (group) => group.basis === 'manual' && keys.every((key) => group.keys.includes(key)),
-      ).id
-      renderWorkFocus()
+      chooseGroup(
+        model.groups.find(
+          (group) => group.basis === 'manual' && keys.every((key) => group.keys.includes(key)),
+        ),
+      )
       toast('已关联作品。')
     }
   }
   $('unlinkWorks').onclick = async () => {
     const group = currentGroup()
-    if (group?.basis === 'manual' && (await refresh({ op: 'ungroup', id: group.id })))
-      toast('已解除手动关联。')
+    if (['manual', 'ai'].includes(group?.basis) && (await refresh({ op: 'ungroup', id: group.id })))
+      toast('已解除作品关联。')
   }
   if (location.hash === '#insights') $('insightsTab').click()
 })()
