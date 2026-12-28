@@ -346,7 +346,7 @@ const server = http.createServer(async (req, res) => {
       }
       const input = JSON.parse(body)
       if (url === '/api/engagement') {
-        if (busy && input.op === 'sync') throw Error('请等待分发任务完成后再同步。')
+        if (busy && ['sync', 'details'].includes(input.op)) throw Error('请等待分发任务完成后再同步。')
         await insights.action(input)
         return send(res, insights.snapshot())
       }

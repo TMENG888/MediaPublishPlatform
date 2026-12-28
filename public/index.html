@@ -134,23 +134,55 @@
       <section id="insights" hidden aria-labelledby="insightsTitle">
         <div class="insights-heading">
           <div>
-            <h1 id="insightsTitle">作品互动数据</h1>
-            <p>同步创作者后台的作品数据，查看各平台的反馈。</p>
+            <h1 id="insightsTitle">创作数据总览</h1>
+            <p>作品流量与跨平台反馈</p>
           </div>
           <button id="syncInsights" class="primary" type="button">
             <i data-i="refresh-cw"></i><span>一键同步</span>
           </button>
         </div>
         <div id="insightsStatus" role="status"></div>
-        <div id="insightsPlatforms" aria-label="各平台同步状态"></div>
+        <div class="insights-overview">
+          <section class="panel insights-feature" aria-labelledby="featuredTitle">
+            <div class="insights-card-head">
+              <h2 id="featuredTitle">作品总览</h2>
+              <button id="jumpComparison" class="link small" type="button">查看指标</button>
+            </div>
+            <label class="insights-field">选择作品 <select id="compareWork"></select></label>
+            <div id="featuredWork"></div>
+          </section>
+          <section class="panel insights-traffic" aria-labelledby="trafficTitle">
+            <div class="insights-card-head">
+              <h2 id="trafficTitle">作品流量</h2>
+              <div class="insights-period" aria-label="作品流量趋势范围">
+                <button data-days="7" type="button" aria-pressed="false">7 天</button>
+                <button data-days="30" type="button" aria-pressed="true">30 天</button>
+              </div>
+            </div>
+            <div id="trafficSummary"></div>
+            <div id="trafficChart"></div>
+          </section>
+          <section class="panel insights-analysis" aria-labelledby="insightNotesTitle">
+            <div class="insights-card-head"><h2 id="insightNotesTitle">数据分析</h2></div>
+            <div id="insightNotes"></div>
+          </section>
+        </div>
+        <section class="insights-platforms-section" aria-labelledby="platformsTitle">
+          <h2 id="platformsTitle">平台概况</h2>
+          <div id="insightsPlatforms"></div>
+        </section>
         <section class="panel insights-section" aria-labelledby="compareTitle">
           <div class="head insights-section-heading">
             <div><h2 id="compareTitle">同一作品对比</h2><p id="groupBasis"></p></div>
-            <button id="linkWorks" type="button" class="secondary small"><i data-i="link"></i>关联作品</button>
+            <div class="insights-compare-actions">
+              <button id="syncDetails" type="button" class="link small">同步作品详情</button>
+              <button id="measureGuide" type="button" class="link small">统计口径</button>
+              <button id="linkWorks" type="button" class="secondary small"><i data-i="link"></i>关联作品</button>
+            </div>
           </div>
-          <div class="insights-filters">
-            <label>作品 <select id="compareWork"></select></label>
-            <label>指标 <select id="compareMetric"></select></label>
+          <div class="insights-controls">
+            <div id="metricSections" class="insights-segments" aria-label="指标分组"></div>
+            <label class="insights-field">对比指标 <select id="compareMetric"></select></label>
           </div>
           <p id="metricNote" class="insights-muted"></p>
           <div id="compareChart" aria-label="各平台指标对比"></div>
@@ -179,6 +211,20 @@
         </section>
       </section>
     </main>
+    <dialog id="measureDialog" aria-labelledby="measureTitle">
+      <div class="head">
+        <h2 id="measureTitle">统计口径与评分</h2>
+        <button data-close aria-label="关闭"><i data-i="x"></i></button>
+      </div>
+      <ol>
+        <li>人数、次数、比率和时长统一显示为整数、百分比和秒。各平台原始名称会保留。推荐页点击率和详情页进入率分别展示。</li>
+        <li>收藏率和认同率优先使用平台直接提供的指标。有收藏或点赞数且阅读或播放大于零时，允许用两者相除，结果会标明分母。</li>
+        <li>评分范围为 0 至 100，按同平台、同作品类型、同指标口径计算。每项至少有 5 件其他作品可参考。评估划走率或不感兴趣率时，越低分越高。</li>
+        <li>标题与封面合评取划走率和推荐页点击率的相对分均值。影响力取完播或完读率与收藏率的均值。兴趣值取点赞认同率与不感兴趣率的均值。内容价值参考平均阅读或观看时长，议论效应展示评论量。</li>
+        <li>合评、影响力和兴趣值都需要两项指标齐全。指标差异可用来提出测试假设，标题、封面和推荐环境的影响需要对照内容验证。</li>
+        <li>作品流量合计取当前作品已提供的阅读或播放计数，跨平台口径可能不同。每日变化按北京时间合并采样，同平台相邻日期且口径一致时才计算差值。</li>
+      </ol>
+    </dialog>
     <dialog id="linkWorksDialog" aria-labelledby="linkWorksTitle">
       <div class="head">
         <h2 id="linkWorksTitle">关联同一作品</h2>
