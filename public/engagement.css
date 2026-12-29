@@ -535,12 +535,6 @@
 #groupBasis {
   margin-top: 2px;
 }
-.insights-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 14px;
-}
-.insights-filters label,
 .insights-field,
 #linkWorksForm label {
   display: grid;
@@ -549,8 +543,6 @@
   color: var(--muted);
   font-size: 13px;
 }
-.insights-filters input,
-.insights-filters select,
 .insights-field select,
 #linkWorksForm input,
 #linkWorksForm select {
@@ -668,51 +660,6 @@
   color: var(--muted);
   text-align: center;
 }
-.insights-table-wrap {
-  overflow: auto;
-  margin-top: 15px;
-}
-.insights-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-.insights-table :is(th, td) {
-  padding: 9px 8px;
-  border-bottom: 1px solid var(--line);
-  text-align: left;
-  white-space: nowrap;
-}
-.insights-table th {
-  color: var(--muted);
-  background: #f6f8fc;
-  font-weight: 600;
-  font-size: 12px;
-}
-.insights-table td:first-child {
-  min-width: 200px;
-  max-width: 390px;
-  white-space: normal;
-}
-.insights-work-title {
-  min-height: 24px;
-  display: block;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.insights-work-link {
-  font-size: 12px;
-  color: var(--blue);
-}
-.insights-pager {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
-  padding-top: 8px;
-  color: var(--muted);
-}
 #linkWorksForm,
 #linkChoices {
   display: grid;
@@ -724,10 +671,6 @@
   padding: 0 16px;
 }
 @media (max-width: 610px) {
-  .insights-filters {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
   header nav {
     gap: clamp(9px, 4vw, 20px);
   }

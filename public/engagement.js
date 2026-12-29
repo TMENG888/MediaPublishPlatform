@@ -1,14 +1,11 @@
 ;(() => {
-  const counts = {
+  const metrics = {
     reads: '阅读量',
     likes: '赞同 / 点赞',
     comments: '评论',
     saves: '收藏',
     shares: '分享',
     impressions: '展现',
-  }
-  const metrics = {
-    ...counts,
     swipe: '划走率',
     recommendationCtr: '推荐页点击率',
     coverCtr: '封面点击率',
@@ -94,10 +91,8 @@
         : formatter.format(metric.n) + ({ seconds: ' 秒', score: ' 分' }[metric.unit] || '')
     return (metric.approximate ? '约 ' : '') + value
   }
-  const pageSize = 20
   let model,
     timer,
-    pagination = 0,
     pending = false,
     reading = false
   let metricSection = '流量',
@@ -448,10 +443,10 @@
     }
     return NaN
   }
-  function chooseGroup(group, anchor = group?.keys[0]) {
+  function chooseGroup(group) {
     if (!group) return
     selectedId = group.id
-    anchorWork = anchor
+    anchorWork = group.keys[0]
     renderWorkFocus()
   }
   function renderPicker() {
@@ -752,56 +747,6 @@
           .join('')
       : '<p class="insights-empty">同步作品后，即可选择作品查看对比。</p>'
   }
-  function renderWorks() {
-    const platform = $('workPlatform').value
-    const query = $('workQuery').value.normalize('NFKC').toLowerCase().trim()
-    const works = model.works.filter(
-      (w) =>
-        (!platform || w.platform === platform) &&
-        (!query || w.title.normalize('NFKC').toLowerCase().includes(query)),
-    )
-    const pages = Math.max(1, Math.ceil(works.length / pageSize))
-    pagination = Math.min(pagination, pages - 1)
-    $('worksCount').textContent = '共 ' + formatter.format(works.length) + ' 件'
-    $('worksPrev').disabled = pagination === 0
-    $('worksNext').disabled = pagination + 1 === pages
-    $('worksPage').textContent = pagination + 1 + ' / ' + pages
-    $('worksRows').innerHTML =
-      works
-        .slice(pagination * pageSize, (pagination + 1) * pageSize)
-        .map(
-          (w) =>
-            '<tr><td><button class="insights-work-title" type="button" data-compare="' +
-            esc(w.key) +
-            '">' +
-            esc(w.title) +
-            '</button>' +
-            (w.url
-              ? '<a class="insights-work-link" target="_blank" rel="noopener noreferrer" href="' +
-                esc(w.url) +
-                '">打开作品</a>'
-              : '') +
-            '</td><td>' +
-            esc(byPlatform(w.platform).name) +
-            '</td>' +
-            Object.keys(counts)
-              .map((name) => {
-                const metric = w.metrics[name]
-                return (
-                  '<td title="' +
-                  esc(metric ? (metric.source || metric.label) + ' ' + metric.raw : '平台未提供') +
-                  '">' +
-                  display(metric) +
-                  '</td>'
-                )
-              })
-              .join('') +
-            '<td>' +
-            stamp(w.at) +
-            '</td></tr>',
-        )
-        .join('') || '<tr><td colspan="9" class="insights-empty">暂无符合条件的作品。</td></tr>'
-  }
   function renderWorkFocus() {
     renderFeatured()
     renderNotes()
@@ -848,9 +793,7 @@
         anchorWork && selected && includesWork(selected, anchorWork) ? anchorWork : selected?.keys[0]
     }
     $('compareWork').disabled = !model.groups.length
-    options($('workPlatform'), [['', '全部平台'], ...model.platforms.map((p) => [p.id, p.name])])
     renderWorkFocus()
-    renderWorks()
     renderPicker()
   }
   async function refresh(command) {
@@ -974,29 +917,6 @@
   )
   $('matchWorks').onclick = () => refresh({ op: 'match' })
   $('compareMetric').onchange = renderComparison
-  $('workPlatform').onchange = $('workQuery').oninput = () => {
-    if (!model) return
-    pagination = 0
-    renderWorks()
-  }
-  $('worksPrev').onclick = () => {
-    pagination--
-    renderWorks()
-  }
-  $('worksNext').onclick = () => {
-    pagination++
-    renderWorks()
-  }
-  $('worksRows').onclick = (event) => {
-    const key = event.target.closest('button')?.dataset.compare
-    if (!key) return
-    chooseGroup(
-      model.groups.find((group) => includesWork(group, key)),
-      key,
-    )
-    $('compareTitle').scrollIntoView({ block: 'center' })
-    $('compareWork').focus({ preventScroll: true })
-  }
   $('linkWorks').onclick = () => {
     const group = currentGroup()
     $('linkedTitle').value = group?.title.slice(0, 180) || ''
