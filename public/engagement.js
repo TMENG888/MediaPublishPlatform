@@ -393,6 +393,61 @@
       .normalize('NFKC')
       .toLowerCase()
       .replace(/[\p{P}\s]/gu, '')
+  const titleSegments = new Intl.Segmenter('zh-CN', { granularity: 'grapheme' })
+  function previewTitle(title) {
+    let count = 0
+    for (const { index } of titleSegments.segment(title)) {
+      if (count === 50) return title.slice(0, index).trimEnd() + '…'
+      count++
+    }
+    return title
+  }
+  const chinaOffset = 8 * 3600000
+  const dayMs = 86400000
+  const weekdays = '日一二三四五六'
+  function timeOfDay(clock) {
+    const [hour, minute, second] = clock.map((value) => Number(value ?? 0))
+    return hour < 24 && minute < 60 && second < 60 ? (hour * 3600 + minute * 60 + second) * 1000 : NaN
+  }
+  function publicationDate({ date, at }) {
+    const text = (date || '').trim().normalize('NFKC')
+    const calendar =
+      /^(?:(\d{4})(?:年|[-/.]))?(\d{1,2})(?:月|[-/.])(\d{1,2})日?(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(text)
+    const relative =
+      /^(今天|昨天|前天|(?:星期|周)[日天一二三四五六])(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(text)
+    const captured = new Date(Number.isFinite(at) ? at + chinaOffset : NaN)
+    const captureYear = captured.getUTCFullYear()
+
+    if (calendar) {
+      const [, year, month, day, ...clock] = calendar
+      const m = Number(month) - 1
+      const d = Number(day)
+      const y = Number(year) || captureYear
+      const time = timeOfDay(clock)
+      const thisYear = Date.UTC(y, m, d) + time
+      const resolvedYear = !year && thisYear > captured.getTime() ? y - 1 : y
+      const resolved = new Date(Date.UTC(resolvedYear, m, d) + time)
+      if (
+        resolved.getUTCFullYear() === resolvedYear &&
+        resolved.getUTCMonth() === m &&
+        resolved.getUTCDate() === d
+      ) {
+        return resolved.getTime() - chinaOffset
+      }
+    }
+    if (relative && Number.isFinite(captureYear)) {
+      const [, label, ...clock] = relative
+      const midnight = Date.UTC(captureYear, captured.getUTCMonth(), captured.getUTCDate())
+      const time = timeOfDay(clock)
+      const offset = ['今天', '昨天', '前天'].indexOf(label)
+      if (offset >= 0) return midnight - offset * dayMs + time - chinaOffset
+      const weekday = weekdays.indexOf(label.at(-1).replace('天', '日'))
+      const daysAgo = (captured.getUTCDay() - weekday + 7) % 7
+      const candidate = midnight - daysAgo * dayMs + time
+      return candidate - (candidate > captured.getTime() ? 7 * dayMs : 0) - chinaOffset
+    }
+    return NaN
+  }
   function chooseGroup(group, anchor = group?.keys[0]) {
     if (!group) return
     selectedId = group.id
@@ -403,11 +458,14 @@
     if (!model || !$('workPickerDialog').open) return
     const search = normalizedSearch($('pickerQuery').value)
     const lookup = new Map(model.works.map((work) => [work.key, work]))
+    const dates = new Map(model.works.map((work) => [work.key, publicationDate(work)]))
     const entries = model.groups
-      .map((group) => ({
-        group,
-        versions: (group.variants || group.keys).map((key) => lookup.get(key)).filter(Boolean),
-      }))
+      .map((group) => {
+        const keys = group.variants || group.keys
+        const versions = keys.map((key) => lookup.get(key)).filter(Boolean)
+        const firstPublished = Math.min(...keys.map((key) => dates.get(key)).filter(Number.isFinite))
+        return { group, versions, firstPublished: Number.isFinite(firstPublished) ? firstPublished : -Infinity }
+      })
       .filter(
         ({ group, versions }) =>
           !search ||
@@ -415,6 +473,7 @@
             normalizedSearch(title).includes(search),
           ),
       )
+      .sort((a, b) => b.firstPublished - a.firstPublished)
     const matching = model.matching || {}
     const merged = model.groups.filter((group) => group.basis === 'ai').length
     $('matchWorks').disabled = model.busy || pending || !matching.enabled || model.works.length < 2
@@ -428,25 +487,29 @@
           merged +
           ' 组 DeepSeek 匹配' +
           (matching.enabled ? ' · 归类仅使用已收录标题和平台' : ' · 本机尚未配置 DeepSeek'))
+    const visibleEntries = entries.slice(0, pickerLimit)
     const nextRender = JSON.stringify([
       pickerLimit,
       selectedId,
-      entries
-        .slice(0, pickerLimit)
-        .map(({ group, versions }) => [
-          group.id,
-          group.title,
-          versions.map((w) => [w.platform, w.cover]),
-        ]),
+      entries.length,
+      visibleEntries.map(({ group, versions, firstPublished }) => [
+        group.id,
+        group.title,
+        firstPublished,
+        versions.map((w) => [w.platform, w.cover]),
+      ]),
     ])
     if (nextRender === pickerRender) return
     pickerRender = nextRender
     $('pickerGrid').innerHTML =
-      entries
-        .slice(0, pickerLimit)
-        .map(({ group, versions }) => {
+      visibleEntries
+        .map(({ group, versions, firstPublished }) => {
           const image = versions.find((work) => work.cover)
           const platforms = [...new Set(versions.map((work) => work.platform))]
+          const title = esc(previewTitle(group.title))
+          const publishDay = Number.isFinite(firstPublished)
+            ? new Date(firstPublished + chinaOffset).toISOString().slice(0, 10)
+            : ''
           const cover = image
             ? '<img loading="lazy" referrerpolicy="no-referrer" src="' + esc(image.cover) + '" alt="">'
             : ''
@@ -456,16 +519,19 @@
             '" aria-pressed="' +
             String(group.id === selectedId) +
             '"><span class="work-tile-cover">' +
-            '<span class="work-tile-placeholder"><i data-i="file-text"></i>' +
-            esc(group.title.slice(0, 40)) +
+            '<span class="work-tile-placeholder" aria-hidden="true"><i data-i="file-text"></i>' +
+            title +
             '</span>' +
             cover +
             '<small>' +
             platforms.length +
-            ' 个平台</small></span><strong>' +
+            ' 个平台</small></span><strong title="' +
             esc(group.title) +
+            '">' +
+            title +
             '</strong>' +
             '<span class="work-tile-platforms">' +
+            (publishDay ? '<time datetime="' + publishDay + '">' + publishDay + '</time> · ' : '') +
             platforms.map((id) => esc(byPlatform(id).name)).join(' · ') +
             '</span></button>'
           )
